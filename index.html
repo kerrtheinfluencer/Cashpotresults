@@ -101,6 +101,14 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 </div>
 
 <div class="card">
+  <h2>Device sync</h2>
+  <div class="dim">Pulls data directly from your other devices while their pages are open. Enter the same pairing code on each device once.</div>
+  <div class="row" style="margin:8px 0"><input id="syCode" placeholder="pairing code" autocomplete="off" autocapitalize="off" style="width:210px"><button id="syNew">New code</button><button id="syGo">Connect</button></div>
+  <div class="row"><button id="syPull">Pull from live devices</button><label class="dim"><input type="checkbox" id="syAuto" checked style="width:auto"> auto every 2 min</label><button id="syOff">Disconnect</button></div>
+  <div id="syMsg" class="dim" style="margin-top:6px">Not connected.</div>
+</div>
+
+<div class="card">
   <h2>History tester — do signals beat a coin flip?</h2>
   <div class="dim">Rebuilds what was knowable before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
   <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="60" selected>60s before lock</option><option value="30">30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Test next-round signals</button><button id="htEnd">Test 1-minute call</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
@@ -200,10 +208,10 @@ const $=id=>document.getElementById(id);
 const MODELS=['gbm','ewma','boot','jump','ar1'],MNAME={gbm:'Random walk',ewma:'Recent vol',boot:'Bootstrap',jump:'Jumps',ar1:'Momentum'};
 const CALKEY='pcs_lab_cal_v1';
 let cal=[];try{cal=JSON.parse(localStorage.getItem(CALKEY))||[]}catch(e){}
-const saveCal=()=>{try{localStorage.setItem(CALKEY,JSON.stringify(cal.slice(-1500)))}catch(e){}};
+const saveCal=()=>{try{localStorage.setItem(CALKEY,JSON.stringify(cal.slice(-5000)))}catch(e){}};
 const S={gaps:[],vs:null,orc:null,spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
 let log=[];try{log=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log.slice(-2000)))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log.slice(-5000)))}catch(e){}};
 
 async function call(to,data){
   for(let i=0;i<RPCS.length;i++){
@@ -666,9 +674,27 @@ $('htCsv').onclick=()=>{if(!HT.rows.length)return;const c=Object.keys(HT.rows[0]
 <script id="caller">
 const C30KEY='pcs_calls60_v2';
 let calls=[];try{calls=JSON.parse(localStorage.getItem(C30KEY))||[]}catch(e){}
-const saveCalls=()=>{try{localStorage.setItem(C30KEY,JSON.stringify(calls.slice(-1500)))}catch(e){}};
-// Pattern picked from 3,000 recorded rounds (measured 10s before lock). ON WATCH, not proven.
-const watchRule=(ret10,gap)=>ret10<0.000144&&gap>0.001422?'DOWN':null;
+const saveCalls=()=>{try{localStorage.setItem(C30KEY,JSON.stringify(calls.slice(-5000)))}catch(e){}};
+// Next-round "fade" pattern: after BNB has run up AND futures trade rich, lean DOWN (and the mirror for UP).
+// Found on 6,000 recorded rounds after much searching: 54.4% on 885 triggers. Experimental.
+const Fade={ref:null,at:0,loading:false,
+  quant(a,q){const s=[...a].sort((x,y)=>x-y);return s[Math.floor(q*(s.length-1))]},
+  // spot and fut: Maps of minute -> close
+  thresholds(spot,fut){const mv=[],bs=[];for(const [t,v] of spot){const o=spot.get(t-300),f=fut.get(t);if(o)mv.push(Math.log(v/o));if(f)bs.push(f/v-1)}
+    if(mv.length<1500||bs.length<1500)return null;return{mvLo:Fade.quant(mv,.25),mvHi:Fade.quant(mv,.75),bLo:Fade.quant(bs,.25),bHi:Fade.quant(bs,.75)}},
+  rule(mv,basis,r){if(!r||!Number.isFinite(mv)||!Number.isFinite(basis))return null;return mv>r.mvHi&&basis>r.bHi?'DOWN':mv<r.mvLo&&basis<r.bLo?'UP':null},
+  // thresholds adapt to the last ~3.5 days of minutes
+  async refresh(){if(Fade.loading||Date.now()-Fade.at<1800000&&Fade.ref)return;Fade.loading=true;
+    try{const end=Math.floor(now()/60)*60-60,from=end-5000*60;
+      const [s,f]=await Promise.all([minuteCloses(SPOTK,from,end,1000),minuteCloses(FUTK,from,end,1500)]);
+      const r=Fade.thresholds(s,f);if(r){Fade.ref=r;Fade.at=Date.now()}}catch(e){}finally{Fade.loading=false}},
+  async read(){const t=Math.floor(now()),m=Math.floor(t/60)*60-60,q=(base,a)=>klines(base,a);
+    const [old,s,f]=await Promise.all([q(SPOTK,`?symbol=BNBUSDT&interval=1s&limit=2&startTime=${(t-307)*1000}`),
+      q(SPOTK,`?symbol=BNBUSDT&interval=1m&limit=1&startTime=${m*1000}`),q(FUTK,`?symbol=BNBUSDT&interval=1m&limit=1&startTime=${m*1000}`)]);
+    if(!old||!old.length||!s||!s.length||!f||!f.length)return null;
+    return{mv:Math.log(S.spot/+old[0][4]),basis:+f[0][4]/+s[0][4]-1};}
+};
+setTimeout(()=>Fade.refresh(),4000);setInterval(()=>Fade.refresh(),60000);
 let c30Busy=false;
 // Self-correction: a small logistic model that starts as "trust the simulation" and learns from scored calls
 const ENDKEY='pcs_end_w_v1';
@@ -691,20 +717,19 @@ async function call30(){
   $('c30Cd').textContent=rem>60?'Next call in '+cd(rem-60):rem>0?'Locks in '+cd(rem):'waiting…';
   if(c30Busy||orcBusy||!fresh()||S.paused||!S.vs||rem>60||rem<50)return;
   const epoch=S.next.epoch;if(calls.some(c=>c.epoch===epoch))return;
-  const old=[...S.ticks].reverse().find(x=>Date.now()-x.t>=10000&&Date.now()-x.t<=14000);
-  const ret10=old?Math.log(S.spot/old.p):null,gap=S.spot/S.oracle-1,warm=S.gaps.length>=40;
-  const watch=ret10===null?null:watchRule(ret10,gap),liveEpoch=S.live.epoch;
+  const warm=S.gaps.length>=40,liveEpoch=S.live.epoch;
   c30Busy=true;orcBusy=true;
   try{
-    const o=await runOracle(1500,['live']),L=o.live;if(!L||L.epoch!==liveEpoch)return;
+    const sigP=Fade.ref?Promise.race([Fade.read().catch(()=>null),sleep(6000).then(()=>null)]):Promise.resolve(null);
+    const o=await runOracle(1500,['live']),L=o.live,sig=await sigP,fade=sig?Fade.rule(sig.mv,sig.basis,Fade.ref):null;if(!L||L.epoch!==liveEpoch)return;
     const f=Learner.end(S.oracle,S.spot,typicalGap(),L.lock,S.sigma||0.0006,Math.max(L.rem,5)),x=f.x;
     const past=scored(),hist=Learner.hist,learned=!!hist||past.length>=50;
     const final=learned?Learner.p(Learner.fit(past.slice(-600),hist||Learner.identity,hist?200:3),x):L.p;
     const pick=final>=0.5?'UP':'DOWN',conf=Math.max(final,1-final),strong=conf>=0.8&&warm;
-    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,watch,warm,learned});saveCalls();
+    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,fade,fadeSeen:!!sig,warm,learned});saveCalls();
     const at=new Date().toLocaleTimeString();
     $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${strong?pick:'TOO CLOSE: '+pick}</div><div>#${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div><div class="dim">${learned?'Corrected using '+(hist?'your history backtest plus ':'')+past.length+' live calls (simulation said '+pc(L.p,0)+' UP).':'No correction yet: run the 1-minute backtest below, or wait for 50 scored calls ('+past.length+' so far).'}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
-    $('c30Next').innerHTML=`<div class="big amb">SKIP</div><div>#${Number(epoch)} • no tested edge on the next round.</div><div>Watch pattern: <b class="${watch?'dn':''}">${watch?'DOWN triggered':'not triggered'}</b> (tracking only)</div>`;
+    $('c30Next').innerHTML=`<div class="big ${fade?(fade==='UP'?'up':'dn'):'amb'}">${fade?'LEAN '+fade:'SKIP'}</div><div>#${Number(epoch)} • ${fade?'fade pattern triggered. Experimental: 54% in past data, not proven.':sig?'fade pattern not triggered.':'pattern data not ready, so no signal.'}</div>`;
   }catch(e){}finally{c30Busy=false;orcBusy=false}
 }
 function renderScore(){
@@ -716,7 +741,8 @@ function renderScore(){
     (()=>{const l=L.filter(c=>c.learned);if(!l.length)return 'Self-correction: not active yet';
       const br=k=>l.reduce((a,c)=>a+(c[k]-(c.liveRes==='UP'?1:0))**2,0)/l.length;
       return `Error score on ${l.length} corrected calls (lower is better): corrected ${br('p').toFixed(3)} vs simulation alone ${br('raw').toFixed(3)}`})(),
-    line('Next round watch pattern',calls.filter(c=>c.watch&&(c.res==='UP'||c.res==='DOWN')).map(c=>[c.watch,c.res]))].join('<br>')+'<br>The watch pattern needs to stay above about 52% over hundreds of new calls to matter.';
+    line('Next round LEAN calls',calls.filter(c=>c.fade&&(c.res==='UP'||c.res==='DOWN')).map(c=>[c.fade,c.res])),
+    (()=>{const l=calls.filter(c=>c.fade&&Number.isFinite(c.fadeRet));return l.length?`LEAN return per bet after fee and gas: ${pc(l.reduce((a,c)=>a+c.fadeRet,0)/l.length)} over ${l.length}`:'LEAN return per bet: nothing settled yet'})()].join('<br>')+'<br>Judge LEAN calls only after several hundred. Until the return stays positive, treat them as paper only.';
 }
 async function settle30(){
   let n=0;
@@ -724,12 +750,104 @@ async function settle30(){
     try{
       for(const [key,ep] of [['liveRes',c.liveEpoch],['res',c.epoch]]){
         if(c[key]||ep>=S.epoch-1)continue;n++;const r=await getRound(ep);
-        if(r.called)c[key]=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
+        if(r.called){c[key]=Core.outcome(r.lock,r.close);
+          if(key==='res'&&c.fade)c.fadeRet=Core.pnl(c.fade,{result:c[key],total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,S.fee)/0.01;}else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
     }catch(e){}
   }
   saveCalls();renderScore();
 }
 renderScore();setInterval(call30,500);setInterval(settle30,11000);
+</script>
+<script id="sync">
+const PEERLIB='https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',SYKEY='pcs_sync_code',SLOTS=5;
+const Sync={peer:null,slot:0,pulling:false};
+const Merge={
+  int:v=>Number.isInteger(v)&&v>0,num:v=>typeof v==='number'&&Number.isFinite(v),prob:v=>Merge.num(v)&&v>=0&&v<=1,
+  side:v=>v==='UP'||v==='DOWN'?v:null,out:v=>['UP','DOWN','HOUSE','REFUND'].includes(v)?v:undefined,
+  // incoming records are rebuilt field by field, so nothing unexpected is stored or displayed
+  paper(r){const M=Merge;if(!r||!M.int(r.epoch)||!M.num(r.stake)||!M.num(r.gas)||!M.num(r.fee)||!r.picks)return null;
+    const o={epoch:r.epoch,stake:r.stake,gas:r.gas,fee:r.fee,picks:{mom:M.side(r.picks.mom),gap:M.side(r.picks.gap),pay:M.side(r.picks.pay)}},s=r.res;
+    if(s&&M.out(s.result))o.res=s.refund?{result:'REFUND',refund:true}:[s.total,s.bull,s.bear].every(M.num)?{result:s.result,total:s.total,bull:s.bull,bear:s.bear}:undefined;
+    return o;},
+  cal(r){const M=Merge;if(!r||!M.int(r.epoch)||!['live','next'].includes(r.kind)||!M.prob(r.p))return null;
+    const pm={};for(const m of MODELS)if(r.pm&&M.prob(r.pm[m]))pm[m]=r.pm[m];
+    const o={kind:r.kind,epoch:r.epoch,p:r.p,pm};if(M.out(r.res))o.res=r.res;return o;},
+  call(r){const M=Merge;if(!r||!M.int(r.epoch)||!M.int(r.liveEpoch)||!M.prob(r.p)||!M.side(r.pick))return null;
+    const o={epoch:r.epoch,liveEpoch:r.liveEpoch,p:r.p,raw:M.prob(r.raw)?r.raw:r.p,pick:r.pick,fade:M.side(r.fade),fadeSeen:r.fadeSeen===true,warm:r.warm===true,learned:r.learned===true};
+    if(Array.isArray(r.x)&&r.x.length===4&&r.x.every(M.num))o.x=r.x.slice();
+    for(const k of ['liveRes','res'])if(M.out(r[k]))o[k]=r[k];if(M.num(r.fadeRet))o.fadeRet=r.fadeRet;return o;},
+  // add missing rounds; for shared rounds only fill in missing results
+  into(list,incoming,key,results){const at=new Map(list.map((r,i)=>[key(r),i]));let added=0,filled=0;
+    for(const n of incoming){if(!n)continue;const k=key(n);
+      if(!at.has(k)){at.set(k,list.push(n)-1);added++;continue}
+      const i=at.get(k),old=list[i];
+      if(n.warm&&old.warm===false){list[i]=n;filled++;continue}
+      for(const f of results)if(old[f]===undefined&&n[f]!==undefined){old[f]=n[f];filled++}}
+    list.sort((a,b)=>a.epoch-b.epoch);return{added,filled};}
+};
+function readWeights(){try{return JSON.parse(localStorage.getItem(ENDKEY))}catch(e){return null}}
+function applyData(d){
+  let a=0,f=0;const add=r=>{a+=r.added;f+=r.filled};
+  if(d.t==='paper'){add(Merge.into(log,d.rows.map(Merge.paper),r=>r.epoch,['res']));save();render()}
+  if(d.t==='cal'){add(Merge.into(cal,d.rows.map(Merge.cal),r=>r.kind+r.epoch,['res']));saveCal();renderCal()}
+  if(d.t==='calls'){add(Merge.into(calls,d.rows.map(Merge.call),r=>r.epoch,['liveRes','res','fadeRet']));saveCalls();renderScore()}
+  if(d.t==='weights'){const w=d.w,mine=readWeights();
+    if(w&&Array.isArray(w.w)&&w.w.length===4&&w.w.every(Merge.num)&&Merge.num(w.last)&&(!mine||w.last>mine.last)){
+      Learner.hist=w.w.slice();try{localStorage.setItem(ENDKEY,JSON.stringify({w:w.w,n:+w.n||0,last:w.last}))}catch(e){}}}
+  return{a,f};
+}
+function sendAll(conn){
+  for(const [t,list] of [['paper',log],['cal',cal],['calls',calls]]){const l=list.slice(-5000);
+    for(let i=0;i<l.length;i+=40)conn.send({t,rows:l.slice(i,i+40)});}
+  const w=readWeights();if(w)conn.send({t:'weights',w});
+  conn.send({t:'done'});
+}
+const syMsg=t=>$('syMsg').textContent=t;
+const loadLib=()=>window.Peer?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src=PEERLIB;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('Could not load the sync library.'))};document.head.appendChild(s)});
+const peerId=(code,i)=>`pcslab-${code}-${i}`;
+function disconnect(){if(Sync.peer){const p=Sync.peer;Sync.peer=null;p.destroy()}}
+function claim(code,i){return new Promise((res,rej)=>{
+  const p=new Peer(peerId(code,i),window.PEER_OPTS||{});let open=false;
+  p.on('open',()=>{open=true;res({p,i})});
+  p.on('error',e=>{if(open)return;p.destroy();if(e.type==='unavailable-id'&&i<SLOTS)claim(code,i+1).then(res,rej);else rej(new Error(e.type==='unavailable-id'?'All 5 device slots are in use.':'Could not reach the pairing server.'))});
+});}
+async function connectSync(){
+  const code=$('syCode').value.trim().toLowerCase();
+  if(!/^[a-z0-9]{16,40}$/.test(code)){syMsg('Use a code of 16 or more letters and numbers. Tap New code on your first device.');return}
+  disconnect();syMsg('Connecting…');
+  try{
+    await loadLib();const {p,i}=await claim(code,1);Sync.peer=p;Sync.slot=i;
+    p.on('connection',c=>c.on('data',d=>{if(d&&d.t==='pull')sendAll(c)}));
+    p.on('disconnected',()=>setTimeout(()=>{if(Sync.peer===p&&!p.destroyed)p.reconnect()},3000));
+    try{localStorage.setItem(SYKEY,code)}catch(e){}
+    syMsg(`Connected as device ${i}. Leave this page open so others can pull from it.`);pullAll();
+  }catch(e){syMsg(e.message)}
+}
+function pullOne(code,i){return new Promise(res=>{
+  const c=Sync.peer.connect(peerId(code,i),{reliable:true,serialization:'json'});let a=0,f=0,got=false,timer;
+  const end=ok=>{clearTimeout(timer);try{c.close()}catch(e){}res({ok,a,f})};
+  const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>end(false),8000)};arm();
+  c.on('open',()=>c.send({t:'pull'}));
+  c.on('data',d=>{arm();if(!d)return;if(d.t==='done')return end(true);if(d.t!=='weights'&&!Array.isArray(d.rows))return;const r=applyData(d);a+=r.a;f+=r.f});
+  c.on('error',()=>end(false));
+});}
+async function pullAll(){
+  if(!Sync.peer||Sync.pulling){if(!Sync.peer)syMsg('Connect first.');return}
+  Sync.pulling=true;syMsg('Looking for your other devices…');
+  const code=Sync.peer.id.split('-')[1],others=[...Array(SLOTS)].map((_,k)=>k+1).filter(i=>i!==Sync.slot);
+  const r=(await Promise.all(others.map(i=>pullOne(code,i)))).filter(x=>x.ok||x.a||x.f);
+  const a=r.reduce((s,x)=>s+x.a,0),f=r.reduce((s,x)=>s+x.f,0);
+  syMsg(r.length?`${new Date().toLocaleTimeString()}: pulled from ${r.length} device(s). ${a} new records, ${f} updates. You are device ${Sync.slot}.`:`${new Date().toLocaleTimeString()}: no other live device found. You are device ${Sync.slot}.`);
+  Sync.pulling=false;
+}
+$('syNew').onclick=()=>{if($('syCode').value&&!confirm('Replace the current code? Other devices will need the new one.'))return;
+  $('syCode').value=Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('')};
+$('syGo').onclick=connectSync;$('syPull').onclick=pullAll;
+$('syOff').onclick=()=>{disconnect();try{localStorage.removeItem(SYKEY)}catch(e){}syMsg('Disconnected.')};
+setInterval(()=>{if($('syAuto').checked&&Sync.peer&&!document.hidden)pullAll()},120000);
+try{const c=localStorage.getItem(SYKEY);if(c){$('syCode').value=c;connectSync()}}catch(e){}
+addEventListener('pagehide',disconnect);
+addEventListener('pageshow',e=>{if(e.persisted&&$('syCode').value)connectSync()});
 </script>
 </body>
 </html>

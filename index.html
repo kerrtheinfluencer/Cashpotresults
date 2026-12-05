@@ -49,12 +49,12 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 </div>
 
 <div class="card" style="border-color:#38bdf8">
-  <h2>30-second call</h2>
-  <div class="dim">Fires about 30s before the current round ends, which is also about 30s before betting locks on the next one. Keep this tab open.</div>
+  <h2>1-minute call</h2>
+  <div class="dim">Fires about 60s before the current round ends, which is also about 60s before betting locks on the next one. Keep this tab open.</div>
   <div id="c30Cd" class="num cy" style="margin-top:6px">—</div>
   <div class="sub" style="margin-top:8px">
-    <div><div class="lbl">Ending round (bets already closed)</div><div id="c30Live" class="dim">Waiting for the next 30-second mark.</div></div>
-    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Waiting for the next 30-second mark.</div></div>
+    <div><div class="lbl">Ending round (bets already closed)</div><div id="c30Live" class="dim">Waiting for the next 1-minute mark.</div></div>
+    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Waiting for the next 1-minute mark.</div></div>
   </div>
   <div id="c30Score" class="dim" style="margin-top:8px"></div>
 </div>
@@ -103,7 +103,7 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 <div class="card">
   <h2>History tester — do signals beat a coin flip?</h2>
   <div class="dim">Rebuilds what was knowable before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
-  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="30" selected>30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Run test</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
+  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="60" selected>60s before lock</option><option value="30">30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Run test</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
   <div id="htMsg" class="dim"></div><div id="htOut" class="scroll"></div>
 </div>
 
@@ -584,17 +584,27 @@ $('htCsv').onclick=()=>{const c=['epoch','dec','up','ret60','ret10','flow60','fl
   a.download='rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 </script>
 <script id="caller">
-const C30KEY='pcs_calls30_v1';
+const C30KEY='pcs_calls60_v1';
 let calls=[];try{calls=JSON.parse(localStorage.getItem(C30KEY))||[]}catch(e){}
 const saveCalls=()=>{try{localStorage.setItem(C30KEY,JSON.stringify(calls.slice(-1500)))}catch(e){}};
 // Pattern picked from 3,000 recorded rounds (measured 10s before lock). ON WATCH, not proven.
 const watchRule=(ret10,gap)=>ret10<0.000144&&gap>0.001422?'DOWN':null;
 let c30Busy=false;
+// Self-correction: a small logistic model that starts as "trust the simulation" and learns from scored calls
+const Learner={prior:[0,1,0,0],
+  x(p,zo,zs){const q=Math.max(0.01,Math.min(0.99,p)),k=v=>Math.max(-4,Math.min(4,v));return[1,Math.log(q/(1-q)),k(zo),k(zs)];},
+  p(w,x){return 1/(1+Math.exp(-w.reduce((a,b,i)=>a+b*x[i],0)));},
+  fit(list){const w=Learner.prior.slice(),n=list.length;if(!n)return w;
+    for(let it=0;it<300;it++){const g=[0,0,0,0];
+      for(const c of list){const e=Learner.p(w,c.x)-(c.liveRes==='UP'?1:0);c.x.forEach((v,i)=>g[i]+=e*v)}
+      for(let i=0;i<4;i++)w[i]-=0.08*(g[i]+3*(w[i]-Learner.prior[i]))/n;}
+    return w;}};
+const scored=()=>calls.filter(c=>c.warm&&c.x&&(c.liveRes==='UP'||c.liveRes==='DOWN'));
 async function call30(){
   if(!S.next||!S.live){return}
   const rem=S.next.lockTs-now();
-  $('c30Cd').textContent=rem>30?'Next call in '+cd(rem-30):rem>0?'Locks in '+cd(rem):'waiting…';
-  if(c30Busy||orcBusy||!fresh()||S.paused||!S.vs||rem>30||rem<20)return;
+  $('c30Cd').textContent=rem>60?'Next call in '+cd(rem-60):rem>0?'Locks in '+cd(rem):'waiting…';
+  if(c30Busy||orcBusy||!fresh()||S.paused||!S.vs||rem>60||rem<50)return;
   const epoch=S.next.epoch;if(calls.some(c=>c.epoch===epoch))return;
   const old=[...S.ticks].reverse().find(x=>Date.now()-x.t>=10000&&Date.now()-x.t<=14000);
   const ret10=old?Math.log(S.spot/old.p):null,gap=S.spot/S.oracle-1,warm=S.gaps.length>=40;
@@ -602,10 +612,13 @@ async function call30(){
   c30Busy=true;orcBusy=true;
   try{
     const o=await runOracle(1500,['live']),L=o.live;if(!L||L.epoch!==liveEpoch)return;
-    const pick=L.p>=0.5?'UP':'DOWN',conf=Math.max(L.p,1-L.p),strong=conf>=0.8&&warm;
-    calls.push({epoch,liveEpoch,p:L.p,pick,watch,warm});saveCalls();
+    const sd=S.sigma*Math.sqrt(Math.max(L.rem,5)/300)||0.0004;
+    const x=Learner.x(L.p,Math.log(S.oracle/L.lock)/sd,Math.log(S.spot/(1+typicalGap())/L.lock)/sd);
+    const past=scored(),learned=past.length>=50,final=learned?Learner.p(Learner.fit(past.slice(-600)),x):L.p;
+    const pick=final>=0.5?'UP':'DOWN',conf=Math.max(final,1-final),strong=conf>=0.8&&warm;
+    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,watch,warm,learned});saveCalls();
     const at=new Date().toLocaleTimeString();
-    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${strong?pick:'TOO CLOSE: '+pick}</div><div>#${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
+    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${strong?pick:'TOO CLOSE: '+pick}</div><div>#${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div><div class="dim">${learned?'Self-corrected from '+past.length+' scored calls (simulation said '+pc(L.p,0)+' UP).':'Self-correction starts after 50 scored calls ('+past.length+' so far).'}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
     $('c30Next').innerHTML=`<div class="big amb">SKIP</div><div>#${Number(epoch)} • no tested edge on the next round.</div><div>Watch pattern: <b class="${watch?'dn':''}">${watch?'DOWN triggered':'not triggered'}</b> (tracking only)</div>`;
   }catch(e){}finally{c30Busy=false;orcBusy=false}
 }
@@ -615,6 +628,9 @@ function renderScore(){
   const L=calls.filter(c=>c.warm&&c.liveRes==='UP'||c.liveRes==='DOWN');
   $('c30Score').innerHTML=[line('Ending round, all calls',L.map(c=>[c.pick,c.liveRes])),
     line('Ending round, 80%+ calls',L.filter(c=>Math.max(c.p,1-c.p)>=0.8).map(c=>[c.pick,c.liveRes])),
+    (()=>{const l=L.filter(c=>c.learned);if(!l.length)return 'Self-correction: not active yet';
+      const br=k=>l.reduce((a,c)=>a+(c[k]-(c.liveRes==='UP'?1:0))**2,0)/l.length;
+      return `Error score on ${l.length} corrected calls (lower is better): corrected ${br('p').toFixed(3)} vs simulation alone ${br('raw').toFixed(3)}`})(),
     line('Next round watch pattern',calls.filter(c=>c.watch&&(c.res==='UP'||c.res==='DOWN')).map(c=>[c.watch,c.res]))].join('<br>')+'<br>The watch pattern needs to stay above about 52% over hundreds of new calls to matter.';
 }
 async function settle30(){

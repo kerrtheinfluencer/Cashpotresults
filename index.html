@@ -48,6 +48,17 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   <div class="dim">Informational only. You cannot bet on a round after it locks.</div>
 </div>
 
+<div class="card" style="border-color:#38bdf8">
+  <h2>30-second call</h2>
+  <div class="dim">Fires about 30s before the current round ends, which is also about 30s before betting locks on the next one. Keep this tab open.</div>
+  <div id="c30Cd" class="num cy" style="margin-top:6px">—</div>
+  <div class="sub" style="margin-top:8px">
+    <div><div class="lbl">Ending round (bets already closed)</div><div id="c30Live" class="dim">Waiting for the next 30-second mark.</div></div>
+    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Waiting for the next 30-second mark.</div></div>
+  </div>
+  <div id="c30Score" class="dim" style="margin-top:8px"></div>
+</div>
+
 <div class="card">
   <h2>Betting round <span id="nextEp"></span></h2>
   <div class="grid">
@@ -91,8 +102,8 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 <div class="card">
   <h2>History tester — do signals beat a coin flip?</h2>
-  <div class="dim">Rebuilds what was knowable 10s before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
-  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><button id="htRun">Run test</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
+  <div class="dim">Rebuilds what was knowable before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
+  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="30" selected>30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Run test</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
   <div id="htMsg" class="dim"></div><div id="htOut" class="scroll"></div>
 </div>
 
@@ -190,7 +201,7 @@ const MODELS=['gbm','ewma','boot','jump','ar1'],MNAME={gbm:'Random walk',ewma:'R
 const CALKEY='pcs_lab_cal_v1';
 let cal=[];try{cal=JSON.parse(localStorage.getItem(CALKEY))||[]}catch(e){}
 const saveCal=()=>{try{localStorage.setItem(CALKEY,JSON.stringify(cal.slice(-1500)))}catch(e){}};
-const S={vs:null,orc:null,spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
+const S={gaps:[],vs:null,orc:null,spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
 let log=[];try{log=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log.slice(-2000)))}catch(e){}};
 
@@ -216,6 +227,8 @@ async function init(){
   S.oracleAddr='0x'+(await call(CONTRACT,SEL.oracle)).slice(-40);
 }
 
+// typical Binance-vs-Chainlink offset, learned live (fallback: median-level offset seen in recorded rounds)
+function typicalGap(){if(S.gaps.length<40)return 0.00123;const s=[...S.gaps].sort((a,b)=>a-b);return s[s.length>>1];}
 let polling=false;
 async function poll(){
   if(polling)return;polling=true;
@@ -226,6 +239,7 @@ async function poll(){
     const [live,next]=await Promise.all([getRound(epoch-1),getRound(epoch)]);
     Object.assign(S,{epoch,live,next,paused:BigInt(p)===1n,okAt:Date.now(),
       oracle:Number(BigInt('0x'+cl.slice(66,130)))/1e8,oracleTs:Number(BigInt('0x'+cl.slice(194,258)))});
+    if(S.spot&&S.oracle&&Date.now()-S.spotAt<5000){S.gaps.push(S.spot/S.oracle-1);if(S.gaps.length>600)S.gaps.shift();}
   }catch(err){}finally{polling=false}
 }
 
@@ -266,7 +280,7 @@ function maybeRecord(){
   const stake=Math.max(0.001,+$('stake').value||0.01),gas=Math.max(0,+$('gas').value||0);
   log.push({epoch:n.epoch,stake,gas,fee:S.fee,picks:{
     mom:sign(S.spot-old.p),
-    gap:Math.abs(S.spot/S.oracle-1)>=0.0005?sign(S.spot-S.oracle):null,
+    gap:S.gaps.length>=40&&Math.abs(S.spot/S.oracle-1-typicalGap())>=0.0005?sign(S.spot/S.oracle-1-typicalGap()):null,
     pay:sign(n.bear-n.bull)}});
   save();render();
 }
@@ -359,7 +373,7 @@ async function runOracle(budgetMs,kinds){
   if(!fresh()||S.paused||!S.vs||!S.live||!S.next)throw new Error('Waiting for live data');
   const r60raw=(()=>{const o=S.ticks.find(x=>Date.now()-x.t<=62000&&Date.now()-x.t>=40000);
     return o?Math.log(S.spot/o.p)*60000/(Date.now()-o.t):0})();
-  const v=S.vs,c={S0:S.spot,oracle0:S.oracle,r60:r60raw,sGbm:v.sd/Math.sqrt(60),sEwma:v.sEwma/Math.sqrt(60),
+  const v=S.vs,c={S0:S.spot/(1+typicalGap()),oracle0:S.oracle,r60:r60raw,sGbm:v.sd/Math.sqrt(60),sEwma:v.sEwma/Math.sqrt(60),
     sDiff:v.sDiff/Math.sqrt(60),jLam:v.jLam,jSd:v.jSd,phi:v.phi,rets:v.dm,lagMax:20};
   const tasks=[],l=S.live,n=S.next,t=now(),snap={};
   if(kinds.includes('live')){const rem=l.closeTs-t;if(rem>1&&l.lock>0){tasks.push({kind:'live',steps:Math.ceil(rem)+1,closeT:rem,lockVal:l.lock});snap.live={rem,epoch:l.epoch,lock:l.lock}}}
@@ -524,7 +538,7 @@ async function runHistory(count){
   const fut=await minuteCloses(FUTK,from,to,1500),spotm=fut.size?await minuteCloses(SPOTK,from,to,1000):new Map();
   const rows=[];let done=0,idx=0;
   async function worker(){
-    while(idx<rounds.length&&!HT.stop){const r=rounds[idx++],dec=r.lockTs-10,q=s=>`?symbol=${s}&interval=1s&limit=61&startTime=${(dec-61)*1000}`;
+    while(idx<rounds.length&&!HT.stop){const r=rounds[idx++],dec=r.lockTs-(+$('htLead').value),q=s=>`?symbol=${s}&interval=1s&limit=61&startTime=${(dec-61)*1000}`;
       const [a,b]=await Promise.all([klines(SPOTK,q('BNBUSDT')),klines(SPOTK,q('BTCUSDT'))]);
       const f=a&&b&&HT.features(a,b,dec);
       if(f){const mt=Math.floor(dec/60)*60-60; // last fully closed minute
@@ -565,9 +579,56 @@ $('htRun').onclick=async()=>{HT.stop=false;$('htRun').disabled=true;$('htOut').t
   catch(e){$('htMsg').textContent=e.message}
   $('htRun').disabled=false;};
 $('htStop').onclick=()=>{HT.stop=true;$('htMsg').textContent='Stopping, then testing what has loaded…'};
-$('htCsv').onclick=()=>{const c=['epoch','up','ret60','ret10','flow60','flow10','btc60','basis','gap','bull','bear','total'];
+$('htCsv').onclick=()=>{const c=['epoch','dec','up','ret60','ret10','flow60','flow10','btc60','basis','gap','bull','bear','total'];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[c.join(',')].concat(HT.rows.map(r=>c.map(k=>r[k]).join(','))).join('\n')],{type:'text/csv'}));
   a.download='rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+</script>
+<script id="caller">
+const C30KEY='pcs_calls30_v1';
+let calls=[];try{calls=JSON.parse(localStorage.getItem(C30KEY))||[]}catch(e){}
+const saveCalls=()=>{try{localStorage.setItem(C30KEY,JSON.stringify(calls.slice(-1500)))}catch(e){}};
+// Pattern picked from 3,000 recorded rounds (measured 10s before lock). ON WATCH, not proven.
+const watchRule=(ret10,gap)=>ret10<0.000144&&gap>0.001422?'DOWN':null;
+let c30Busy=false;
+async function call30(){
+  if(!S.next||!S.live){return}
+  const rem=S.next.lockTs-now();
+  $('c30Cd').textContent=rem>30?'Next call in '+cd(rem-30):rem>0?'Locks in '+cd(rem):'waiting…';
+  if(c30Busy||orcBusy||!fresh()||S.paused||!S.vs||rem>30||rem<20)return;
+  const epoch=S.next.epoch;if(calls.some(c=>c.epoch===epoch))return;
+  const old=[...S.ticks].reverse().find(x=>Date.now()-x.t>=10000&&Date.now()-x.t<=14000);
+  const ret10=old?Math.log(S.spot/old.p):null,gap=S.spot/S.oracle-1,warm=S.gaps.length>=40;
+  const watch=ret10===null?null:watchRule(ret10,gap),liveEpoch=S.live.epoch;
+  c30Busy=true;orcBusy=true;
+  try{
+    const o=await runOracle(1500,['live']),L=o.live;if(!L||L.epoch!==liveEpoch)return;
+    const pick=L.p>=0.5?'UP':'DOWN',conf=Math.max(L.p,1-L.p),strong=conf>=0.8&&warm;
+    calls.push({epoch,liveEpoch,p:L.p,pick,watch,warm});saveCalls();
+    const at=new Date().toLocaleTimeString();
+    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${strong?pick:'TOO CLOSE: '+pick}</div><div>#${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
+    $('c30Next').innerHTML=`<div class="big amb">SKIP</div><div>#${Number(epoch)} • no tested edge on the next round.</div><div>Watch pattern: <b class="${watch?'dn':''}">${watch?'DOWN triggered':'not triggered'}</b> (tracking only)</div>`;
+  }catch(e){}finally{c30Busy=false;orcBusy=false}
+}
+function renderScore(){
+  const line=(name,list)=>{const w=list.filter(x=>x[0]===x[1]).length,[lo,hi]=Core.wilson(w,list.length);
+    return `${name}: ${list.length?`${w}/${list.length} right (${pc(w/list.length,0)}, likely range ${pc(lo,0)}–${pc(hi,0)})`:'no scored calls yet'}`};
+  const L=calls.filter(c=>c.warm&&c.liveRes==='UP'||c.liveRes==='DOWN');
+  $('c30Score').innerHTML=[line('Ending round, all calls',L.map(c=>[c.pick,c.liveRes])),
+    line('Ending round, 80%+ calls',L.filter(c=>Math.max(c.p,1-c.p)>=0.8).map(c=>[c.pick,c.liveRes])),
+    line('Next round watch pattern',calls.filter(c=>c.watch&&(c.res==='UP'||c.res==='DOWN')).map(c=>[c.watch,c.res]))].join('<br>')+'<br>The watch pattern needs to stay above about 52% over hundreds of new calls to matter.';
+}
+async function settle30(){
+  let n=0;
+  for(const c of calls){if(n>=6)break;
+    try{
+      for(const [key,ep] of [['liveRes',c.liveEpoch],['res',c.epoch]]){
+        if(c[key]||ep>=S.epoch-1)continue;n++;const r=await getRound(ep);
+        if(r.called)c[key]=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
+    }catch(e){}
+  }
+  saveCalls();renderScore();
+}
+renderScore();setInterval(call30,500);setInterval(settle30,11000);
 </script>
 </body>
 </html>

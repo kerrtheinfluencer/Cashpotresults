@@ -19,6 +19,11 @@ h1{font-size:18px}h2{font-size:14px;margin-bottom:8px}
 td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 button,input{background:#151a22;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px}
 input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mrow{display:grid;grid-template-columns:96px 1fr 48px;gap:6px;align-items:center;font:12px ui-monospace,Menlo,monospace;margin:3px 0}
+.bar{height:8px;background:#151a22;border-radius:4px;position:relative;overflow:hidden}.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--cy)}
+.bar b{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#64748b}
+.big{font:800 30px ui-monospace,Menlo,monospace}.sub{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.sub{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -52,6 +57,19 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
     <div><div class="lbl">DOWN payout / break-even</div><div id="bear" class="num dn">—</div></div>
   </div>
   <div class="dim">Payouts include your stake. Pools keep moving until lock, so final payouts will differ.</div>
+</div>
+
+<div class="card">
+  <h2>Outcome Oracle — ensemble Monte Carlo</h2>
+  <div class="dim">Five models simulate the price second by second, including the Chainlink lag, across all CPU cores. Parallel workers: <span id="orcCores">—</span>.</div>
+  <div class="row" style="margin:8px 0"><button id="orcRun">Run (3s)</button><button id="orcMax">Max compute (20s)</button><label class="dim"><input type="checkbox" id="orcAuto" style="width:auto"> auto every 15s</label></div>
+  <div id="orcMeta" class="dim">Press Run once the status says Live.</div>
+  <div class="sub" style="margin-top:8px">
+    <div><div class="lbl">Live round — how it closes</div><div id="orcLive" class="dim">—</div></div>
+    <div><div class="lbl">Betting round — how it ends</div><div id="orcNext" class="dim">—</div></div>
+  </div>
+  <div class="lbl" style="margin-top:10px">Honesty check: how good were its past calls?</div>
+  <div id="orcCal" class="dim">Collecting. It logs one live-round call about 55s before close and one betting-round call about 15s before lock.</div>
 </div>
 
 <div class="card">
@@ -91,10 +109,67 @@ const Core = {
   verdict(returns){const n=returns.length;if(n<200)return `need ${200-n} more`;
     const m=returns.reduce((a,b)=>a+b,0)/n,v=returns.reduce((a,b)=>a+(b-m)**2,0)/(n-1),se=Math.sqrt(v/n);
     return m-1.96*se>0?'possible edge':m+1.96*se<0?'losing':'not proven';},
+  aggregate(rows,w){const by={};for(const r of rows){const o=by[r.m]||(by[r.m]={n:0,up:0,tie:0,sample:[]});o.n+=r.n;o.up+=r.up;o.tie+=r.tie;for(const s of r.sample)o.sample.push(s)}
+    const ms=Object.keys(by);let sw=0,p=0,N=0,tie=0;const all=[];
+    for(const m of ms){const o=by[m];o.p=o.n?o.up/o.n:0.5;const wt=(w&&w[m])||1;sw+=wt;p+=wt*o.p;N+=o.n;tie+=o.tie;for(const s of o.sample)all.push(s)}
+    p/=sw||1;const ps=ms.map(m=>by[m].p);
+    return{by,p,N,tie:N?tie/N:0,se:Math.sqrt(p*(1-p)/Math.max(1,N)),lo:Math.min(...ps),hi:Math.max(...ps),all};},
+  quantile(a,q){if(!a.length)return NaN;const s=Float64Array.from(a).sort();return s[Math.min(s.length-1,Math.floor(q*s.length))];},
+  y(res){return res==='UP'?1:res==='DOWN'?0:null;},
+  brier(es,m){let s=0,n=0;for(const e of es){const y=Core.y(e.res),p=m?(e.pm||{})[m]:e.p;if(y===null||p==null)continue;s+=(p-y)**2;n++}return n?{b:s/n,n}:{b:NaN,n:0};},
+  // inverse-Brier weights, only once every model has 30+ settled calls
+  weights(es,models){const w={};for(const m of models){const r=Core.brier(es,m);if(r.n<30)return null;w[m]=1/Math.max(0.05,r.b)}return w;},
+  volStats(rets){const n=rets.length;if(n<30)return null;const mean=rets.reduce((a,b)=>a+b,0)/n,dm=rets.map(r=>r-mean);
+    const sd=Math.sqrt(dm.reduce((a,b)=>a+b*b,0)/(n-1));let ew=dm[0]*dm[0];for(let i=1;i<n;i++)ew=0.94*ew+0.06*dm[i]*dm[i];
+    let c=0,d=0;for(let i=1;i<n;i++){c+=dm[i]*dm[i-1];d+=dm[i-1]*dm[i-1]}
+    const phi=Math.max(-0.15,Math.min(0.15,0.5*(d?c/d:0)));
+    const big=dm.filter(r=>Math.abs(r)>3*sd),cal=dm.filter(r=>Math.abs(r)<=3*sd);
+    const sdc=Math.sqrt(cal.reduce((a,b)=>a+b*b,0)/Math.max(1,cal.length-1));
+    return{dm,sd,sEwma:Math.sqrt(ew),phi,sDiff:sdc,jLam:Math.max(big.length,1)/(n*60),jSd:big.length>1?Math.sqrt(big.reduce((a,b)=>a+b*b,0)/big.length):3*sd};},
   decodeRound(hex){const h=hex.slice(2);if(h.length<14*64)throw new Error('short round');
     const w=i=>BigInt('0x'+h.slice(i*64,(i+1)*64)),n=(i,d)=>Number(BigInt.asIntN(256,w(i)))/d;
     return{epoch:Number(w(0)),lockTs:Number(w(2)),closeTs:Number(w(3)),lock:n(4,1e8),close:n(5,1e8),
       total:n(8,1e18),bull:n(9,1e18),bear:n(10,1e18),called:w(13)===1n};}
+};
+</script>
+
+<script id="oracle-worker" type="text/plain">
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+onmessage=function(e){
+  var d=e.data,c=d.c,rnd=mulberry(d.seed),spare=null,rows=[];
+  function norm(){if(spare!==null){var s=spare;spare=null;return s}var u=rnd()||1e-12,v=rnd(),r=Math.sqrt(-2*Math.log(u));spare=r*Math.sin(6.283185307179586*v);return r*Math.cos(6.283185307179586*v)}
+  var per=d.budgetMs/(d.tasks.length*d.models.length),rl=c.rets.length;
+  for(var ti=0;ti<d.tasks.length;ti++){var T=d.tasks[ti],N=T.steps;
+    var z=new Float64Array(N+1),zj=new Float64Array(N+1),u=new Float64Array(N+1),X=new Float64Array(N+62);
+    for(var mi=0;mi<d.models.length;mi++){var m=d.models[mi],t0=performance.now(),n=0,up=0,tie=0,sample=[];
+      while(performance.now()-t0<per){
+        for(var b=0;b<200;b++){
+          for(var i=0;i<N;i++){z[i]=norm();zj[i]=norm();u[i]=rnd()}
+          var lag1=rnd()*c.lagMax,lag2=rnd()*c.lagMax;
+          for(var sg=1;sg>=-1;sg-=2){
+            for(var k=0;k<=60;k++)X[k]=-c.r60*(60-k)/60;
+            var rate=0;
+            for(var t=1;t<=N;t++){var j=t-1,st;
+              if(m==='gbm')st=sg*z[j]*c.sGbm;
+              else if(m==='ewma')st=sg*z[j]*c.sEwma;
+              else if(m==='boot'){if(j%60===0)rate=sg*c.rets[(u[j]*rl)|0]/60;st=rate}
+              else if(m==='jump'){st=sg*z[j]*c.sDiff;if(u[j]<c.jLam)st+=sg*zj[j]*c.jSd}
+              else{st=sg*z[j]*c.sGbm+c.phi*(X[60+t-1]-X[t-1])/60}
+              X[60+t]=X[60+t-1]+st}
+            var val=function(idx){if(idx<=0)return c.oracle0;if(idx>N)idx=N;return c.S0*Math.exp(X[60+Math.floor(idx)])};
+            var lockV,closeV;
+            if(T.kind==='live'){lockV=T.lockVal;closeV=val(T.closeT-lag2)}
+            else{lockV=val(T.lockT-lag1);closeV=val(T.lockT+T.horizon-lag2)}
+            n++;
+            if(Math.abs(closeV-lockV)<=1e-9*lockV)tie++;else if(closeV>lockV)up++;
+            if(n%11===0&&sample.length<3000)sample.push(closeV/lockV-1);
+          }
+        }
+      }
+      rows.push({kind:T.kind,m:m,n:n,up:up,tie:tie,sample:sample});
+    }
+  }
+  postMessage({rows:rows});
 };
 </script>
 
@@ -104,7 +179,11 @@ const RPCS=['https://bsc-dataseed.binance.org','https://bsc-rpc.publicnode.com',
 const SEL={epoch:'0x76671808',round:'0x8c65c81f',fee:'0xcc32d176',paused:'0x5c975abb',oracle:'0x7dc0d1d0',latest:'0xfeaf968c',buffer:'0xeaba2361'};
 const KEY='pcs_lab_v1',NAMES={mom:'Momentum (60s)',gap:'Oracle gap',pay:'High payout side'};
 const $=id=>document.getElementById(id);
-const S={spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
+const MODELS=['gbm','ewma','boot','jump','ar1'],MNAME={gbm:'Random walk',ewma:'Recent vol',boot:'Bootstrap',jump:'Jumps',ar1:'Momentum'};
+const CALKEY='pcs_lab_cal_v1';
+let cal=[];try{cal=JSON.parse(localStorage.getItem(CALKEY))||[]}catch(e){}
+const saveCal=()=>{try{localStorage.setItem(CALKEY,JSON.stringify(cal.slice(-1500)))}catch(e){}};
+const S={vs:null,orc:null,spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
 let log=[];try{log=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log.slice(-2000)))}catch(e){}};
 
@@ -150,6 +229,11 @@ async function syncMarket(){
     const k=await(await fetch('https://data-api.binance.vision/api/v3/klines?symbol=BNBUSDT&interval=5m&limit=49')).json();
     const r=k.slice(0,-1).map(c=>Math.log(+c[4]/+c[1]));
     S.sigma=Math.sqrt(r.reduce((a,b)=>a+b*b,0)/r.length);
+  }catch(e){}
+  try{
+    const k=await(await fetch('https://data-api.binance.vision/api/v3/klines?symbol=BNBUSDT&interval=1m&limit=181')).json();
+    const rets=k.slice(0,-1).map(c=>Math.log(+c[4]/+c[1]));
+    S.vs=Core.volStats(rets);
   }catch(e){}
 }
 
@@ -249,6 +333,103 @@ $('histBtn').onclick=async()=>{
 };
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)],{type:'application/json'}));a.download='prediction-lab.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('clear').onclick=()=>{if(confirm('Delete the paper log?')){log=[];save();render()}};
+
+
+// ---------- Outcome Oracle
+let pool=null,orcBusy=false;const pendingCal=new Set();
+function getPool(){if(pool)return pool;
+  const url=URL.createObjectURL(new Blob([$('oracle-worker').textContent],{type:'text/javascript'}));
+  pool={url,n:Math.max(2,Math.min(8,navigator.hardwareConcurrency||4))};$('orcCores').textContent=pool.n;return pool;}
+function runWorkers(job){const {url,n}=getPool();
+  return Promise.all(Array.from({length:n},(_,i)=>new Promise((res,rej)=>{
+    const w=new Worker(url),t=setTimeout(()=>{w.terminate();rej(new Error('timeout'))},job.budgetMs+10000);
+    w.onmessage=e=>{clearTimeout(t);w.terminate();res(e.data.rows)};
+    w.onerror=()=>{clearTimeout(t);w.terminate();rej(new Error('worker'))};
+    w.postMessage(Object.assign({},job,{seed:(Date.now()+i*7919)>>>0}));
+  }))).then(a=>a.flat());}
+function weightsFor(kind){return Core.weights(cal.filter(e=>e.kind===kind&&e.res),MODELS);}
+async function runOracle(budgetMs,kinds){
+  if(!fresh()||S.paused||!S.vs||!S.live||!S.next)throw new Error('Waiting for live data');
+  const r60raw=(()=>{const o=S.ticks.find(x=>Date.now()-x.t<=62000&&Date.now()-x.t>=40000);
+    return o?Math.log(S.spot/o.p)*60000/(Date.now()-o.t):0})();
+  const v=S.vs,c={S0:S.spot,oracle0:S.oracle,r60:r60raw,sGbm:v.sd/Math.sqrt(60),sEwma:v.sEwma/Math.sqrt(60),
+    sDiff:v.sDiff/Math.sqrt(60),jLam:v.jLam,jSd:v.jSd,phi:v.phi,rets:v.dm,lagMax:20};
+  const tasks=[],l=S.live,n=S.next,t=now(),snap={};
+  if(kinds.includes('live')){const rem=l.closeTs-t;if(rem>1&&l.lock>0){tasks.push({kind:'live',steps:Math.ceil(rem)+1,closeT:rem,lockVal:l.lock});snap.live={rem,epoch:l.epoch,lock:l.lock}}}
+  if(kinds.includes('next')){const lt=n.lockTs-t,hz=(n.closeTs-n.lockTs)||300;if(lt>1){tasks.push({kind:'next',steps:Math.ceil(lt+hz)+1,lockT:lt,horizon:hz});snap.next={lockIn:lt,epoch:n.epoch,bull:n.bull,bear:n.bear,total:n.total}}}
+  if(!tasks.length)throw new Error('No open round to simulate');
+  const rows=await runWorkers({budgetMs,models:MODELS,tasks,c});
+  const out={at:Date.now(),budgetMs,spot:S.spot};
+  for(const T of tasks){const a=Core.aggregate(rows.filter(r=>r.kind===T.kind),weightsFor(T.kind));
+    out[T.kind]=Object.assign(a,snap[T.kind],{weighted:!!weightsFor(T.kind)});}
+  return out;
+}
+async function manual(ms){
+  if(orcBusy){$('orcMeta').textContent='Finishing another run…';setTimeout(()=>manual(ms),700);return}
+  orcBusy=true;$('orcRun').disabled=$('orcMax').disabled=true;
+  const t0=Date.now(),iv=setInterval(()=>{$('orcMeta').textContent=`Simulating… ${Math.max(0,Math.ceil((ms-(Date.now()-t0))/1000))}s`},250);
+  try{S.orc=await runOracle(ms,['live','next'])}catch(e){$('orcMeta').textContent='Could not run: '+e.message}
+  clearInterval(iv);orcBusy=false;$('orcRun').disabled=$('orcMax').disabled=false;renderOracle();
+}
+const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
+function MODELS_HTML(a){return MODELS.map(m=>{const o=a.by[m];if(!o)return'';return `<div class="mrow"><span>${MNAME[m]}</span><div class="bar"><i style="width:${o.p*100}%"></i><b></b></div><span>${pc(o.p,1)}</span></div>`}).join('')}
+function renderOracle(){
+  const o=S.orc;if(!o)return;
+  const age=Math.round((Date.now()-o.at)/1000);
+  const paths=((o.live&&o.live.N)||0)+((o.next&&o.next.N)||0);
+  $('orcMeta').textContent=`${paths.toLocaleString()} simulated paths • ${(o.budgetMs/1000).toFixed(0)}s budget • computed ${age}s ago${age>30?' (stale: run again)':''}`;
+  const col=p=>p>0.5?'up':'dn';
+  const L=o.live,N=o.next;
+  if(L){const rem=Math.max(0,L.rem-age),q=x=>'$'+(L.lock*(1+Core.quantile(L.all,x))).toFixed(2);
+    $('orcLive').innerHTML=`<div class="big ${col(L.p)}">${L.p>=0.5?'UP':'DOWN'} ${pc(Math.max(L.p,1-L.p),0)}</div>
+      <div>P(close above lock ${L.lock.toFixed(2)}): <b>${pc(L.p)}</b> ±${pc(1.96*L.se)}</div>
+      <div>Model range: ${pc(L.lo,0)}–${pc(L.hi,0)}  • ${L.weighted?'weighted by track record':'equal weights'}</div>
+      <div>Close price 5/50/95%: ${q(0.05)} / ${q(0.5)} / ${q(0.95)}</div>${MODELS_HTML(L)}
+      <div>Epoch #${L.epoch} • closes in ~${Math.floor(rem)}s. You can't bet on it any more.</div>`;}
+  else $('orcLive').textContent='No live round to simulate.';
+  if(N){const q=x=>(Core.quantile(N.all,x)*100).toFixed(2)+'%',s=Math.max(0.001,+$('stake').value||0.01);
+    const pu=Core.payout(N.total,N.bull,s,S.fee),pd=Core.payout(N.total,N.bear,s,S.fee);
+    const thr=Math.max(0.02,2*N.se,N.hi-N.lo),edge=Math.abs(N.p-0.5)>=thr;
+    const evU=N.p*pu-1,evD=(1-N.p-N.tie)*pd-1;
+    $('orcNext').innerHTML=`<div class="big ${edge?col(N.p):'amb'}">${edge?(N.p>0.5?'LEAN UP':'LEAN DOWN'):'COIN FLIP'} ${pc(N.p,1)}</div>
+      <div>${edge?'Signal exceeds the model noise, but treat it as weak and unproven.':'Difference from 50% is within model noise: no detectable edge.'}</div>
+      <div>Model range: ${pc(N.lo,0)}–${pc(N.hi,0)} • 5-min move 5/50/95%: ${q(0.05)} / ${q(0.5)} / ${q(0.95)}</div>${MODELS_HTML(N)}
+      <div>EV at current pools (before gas): UP <span class="${evU>0?'up':'dn'}">${(evU*100).toFixed(1)}%</span> • DOWN <span class="${evD>0?'up':'dn'}">${(evD*100).toFixed(1)}%</span></div>
+      <div>Pools change until lock, so these EVs can flip. Epoch #${N.epoch}, locks in ~${Math.max(0,Math.floor(N.lockIn-age))}s.</div>`;}
+  else $('orcNext').textContent='No open betting round.';
+}
+function renderCal(){
+  const f=k=>{const es=cal.filter(e=>e.kind===k&&e.res&&Core.y(e.res)!==null),r=Core.brier(es);
+    if(r.n<1)return `${k==='live'?'Live round':'Betting round'}: 0 scored calls yet`;
+    const hit=es.filter(e=>(e.p>0.5?'UP':'DOWN')===e.res).length,skill=1-r.b/0.25;
+    return `${k==='live'?'Live round':'Betting round'}: ${r.n} calls • right ${pc(hit/r.n,0)} • skill vs coin flip <span class="${skill>0?'up':'dn'}">${(skill*100).toFixed(0)}%</span>${r.n<100?' (too few to trust)':''}`;};
+  $('orcCal').innerHTML=f('live')+'<br>'+f('next')+'<br><span>Skill above 0% means better than guessing 50/50. Expect the live round to score well because the price is already moving. Expect the betting round near 0%, because that outcome is close to random.</span>';
+}
+async function maybeCal(){
+  if(orcBusy||!fresh()||S.paused||!S.live||!S.next||!S.vs)return;
+  const t=now(),jobs=[];
+  const rl=S.live.closeTs-t,rn=S.next.lockTs-t;
+  if(rl<=70&&rl>=40&&!pendingCal.has('live'+S.live.epoch)&&!cal.some(e=>e.kind==='live'&&e.epoch===S.live.epoch))jobs.push('live');
+  if(rn<=25&&rn>=8&&!pendingCal.has('next'+S.next.epoch)&&!cal.some(e=>e.kind==='next'&&e.epoch===S.next.epoch))jobs.push('next');
+  if(!jobs.length)return;
+  const keys=jobs.map(k=>k+(k==='live'?S.live.epoch:S.next.epoch));keys.forEach(k=>pendingCal.add(k));orcBusy=true;
+  try{const o=await runOracle(1500,jobs);
+    for(const k of jobs){const a=o[k];if(!a)continue;const pm={};for(const m of MODELS)pm[m]=a.by[m]?a.by[m].p:null;
+      cal.push({kind:k,epoch:a.epoch,p:a.p,pm});}
+    saveCal();
+  }catch(e){}finally{orcBusy=false;keys.forEach(k=>pendingCal.delete(k));renderOracle();renderCal()}
+}
+async function settleCal(){
+  for(const e of cal.filter(x=>!x.res&&x.epoch<S.epoch-1).slice(0,5)){
+    try{const r=await getRound(e.epoch);
+      if(r.called)e.res=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)e.res='REFUND';}catch(err){}
+  }
+  saveCal();renderCal();
+}
+$('orcRun').onclick=()=>manual(3000);$('orcMax').onclick=()=>manual(20000);
+let autoT=0;setInterval(()=>{if($('orcAuto').checked&&Date.now()-autoT>15000&&!orcBusy){autoT=Date.now();manual(2000)}},1000);
+setInterval(settleCal,12000);setInterval(maybeCal,1000);setInterval(renderOracle,2000);
+renderCal();
 
 render();connect();syncMarket();poll();
 setInterval(()=>{tick();maybeRecord()},500);

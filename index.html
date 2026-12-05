@@ -49,14 +49,16 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 </div>
 
 <div class="card" style="border-color:#38bdf8">
-  <h2>1-minute call</h2>
-  <div class="dim">Fires about 60s before the current round ends, which is also about 60s before betting locks on the next one. Keep this tab open.</div>
+  <h2>Round calls</h2>
+  <div class="dim">The ending round is called at 1:00. The next round always shows UP or DOWN and updates until lock. Keep this tab open.</div>
   <div id="c30Cd" class="num cy" style="margin-top:6px">—</div>
   <div class="sub" style="margin-top:8px">
+    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Loading the betting pool…</div></div>
     <div><div class="lbl">Ending round (bets already closed)</div><div id="c30Live" class="dim">Waiting for the next 1-minute mark.</div></div>
-    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Waiting for the next 1-minute mark.</div></div>
   </div>
   <div id="c30Score" class="dim" style="margin-top:8px"></div>
+  <div class="lbl" style="margin-top:10px">Next-round scoreboard, by when you read the call</div>
+  <div id="nxScore" class="scroll dim"></div>
 </div>
 
 <div class="card">
@@ -112,6 +114,8 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   <h2>History tester — do signals beat a coin flip?</h2>
   <div class="dim">Rebuilds what was knowable before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
   <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="60" selected>60s before lock</option><option value="30">30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Test next-round signals</button><button id="htEnd">Test 1-minute call</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
+  <div class="row" style="margin-bottom:8px"><select id="cwN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="300">300 rounds</option><option value="1000" selected>1,000 rounds</option></select><button id="cwRun">Test crowd timing</button></div>
+  <div class="dim" style="margin-bottom:6px">Crowd timing rebuilds past betting pools second by second, to show how early the pool can be trusted.</div>
   <div id="htMsg" class="dim"></div><div id="htOut" class="scroll"></div>
 </div>
 
@@ -521,9 +525,9 @@ async function klines(base,q){
   return null;
 }
 const SPOTK='https://data-api.binance.vision/api/v3/klines',FUTK='https://fapi.binance.com/fapi/v1/klines';
-async function minuteCloses(base,from,to,limit){
+async function minuteCloses(base,from,to,limit,stop=()=>HT.stop){
   const m=new Map();
-  for(let t=from;t<to;t+=limit*60){if(HT.stop)break;
+  for(let t=from;t<to;t+=limit*60){if(stop())break;
     const k=await klines(base,`?symbol=BNBUSDT&interval=1m&limit=${limit}&startTime=${t*1000}`);if(!k)return m;
     for(const c of k)m.set(c[0]/1000,+c[4]);}
   return m;
@@ -660,16 +664,114 @@ async function reportEnding(rows){
     <div class="dim">This is the ending round, where betting is already closed. Each row should be right about as often as its stated confidence.</div>`;
   $('htMsg').textContent=`Done: ${rows.length} rounds, epochs ${rows[0].epoch}–${rows[rows.length-1].epoch}.`;
 }
-async function htGo(run,show){HT.stop=false;$('htRun').disabled=$('htEnd').disabled=true;$('htOut').textContent='';
+// ---------- crowd timing: rebuild past betting pools from the contract's bet events
+const BETBULL='0x438122d8cff518d18388099a5181f0d17a12b4f1b55faedf6e4a6acee0060c12',BETBEAR='0x0d8c1fe3e67ab767116a81f122b83c2557a8c2564019cb7c4f83de1aeb1f1f0d';
+const LOGRPCS=['https://bsc-rpc.publicnode.com','https://bsc.drpc.org','https://1rpc.io/bnb','https://bsc-dataseed.bnbchain.org'];
+let logRpc=0;
+async function rpcOne(url,method,params){
+  const r=await fetch(url,{method:'POST',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const j=await r.json();if(j.error)throw new Error(j.error.message||'RPC error');if(j.result===undefined||j.result===null)throw new Error('empty reply');return j.result;
+}
+const toHex=n=>'0x'+n.toString(16);
+async function blockHead(n){
+  let last;for(let a=0;a<RPCS.length*2;a++){try{const b=await rpcOne(RPCS[a%RPCS.length],'eth_getBlockByNumber',[n==='latest'?n:toHex(n),false]);return{n:Number(b.number),t:Number(b.timestamp)}}catch(e){last=e;await sleep(300)}}
+  throw last;
+}
+async function blockHeads(list){
+  for(let a=0;a<RPCS.length;a++){
+    try{const r=await fetch(RPCS[a],{method:'POST',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(list.map((n,i)=>({jsonrpc:'2.0',id:i,method:'eth_getBlockByNumber',params:[toHex(n),false]})))});
+      const j=await r.json();if(!Array.isArray(j))continue;const out=new Array(list.length);
+      for(const x of j)if(x.result)out[x.id]={n:Number(x.result.number),t:Number(x.result.timestamp)};
+      if(out.filter(Boolean).length===list.length)return out}catch(e){}
+  }
+  const out=[];for(const n of list)out.push(await blockHead(n));return out;
+}
+async function blockAt(ts,top){
+  const back=await blockHead(top.n-200000),rate=(top.t-back.t)/200000;let g=Math.round(top.n-(top.t-ts)/rate);
+  for(let i=0;i<6;i++){const h=await blockHead(Math.min(top.n,g));if(Math.abs(h.t-ts)<=3)return h.n;g=h.n+Math.round((ts-h.t)/rate)}
+  return Math.min(top.n,g);
+}
+async function betLogs(from,to){
+  const errs=[];
+  for(let a=0;a<LOGRPCS.length;a++){const k=(logRpc+a)%LOGRPCS.length;
+    try{const l=await rpcOne(LOGRPCS[k],'eth_getLogs',[{address:CONTRACT,fromBlock:toHex(from),toBlock:toHex(to),topics:[[BETBULL,BETBEAR]]}]);
+      if(!l.length&&to-from>1500)throw new Error('returned no bets');logRpc=k;return l}
+    catch(e){errs.push(LOGRPCS[k].split('/')[2]+': '+String(e.message).slice(0,70))}}
+  throw new Error(errs.join(' | '));
+}
+HT.CPS=[60,30,20,15,10,6,3,0];
+// only rounds whose rebuilt bets add up exactly to the contract's final pools are kept
+HT.crowdRows=function(rounds,bets){
+  const rows=[];
+  for(const r of rounds){const l=bets.get(r.epoch);if(!l)continue;
+    const sum=(up,a,b)=>l.reduce((s,x)=>s+(x.up===up&&x.t>a&&x.t<=b?x.amt:0),0);
+    const bu=sum(true,-Infinity,Infinity),be=sum(false,-Infinity,Infinity);
+    if(Math.abs(bu-r.bull)>1e-7*Math.max(1,r.bull)||Math.abs(be-r.bear)>1e-7*Math.max(1,r.bear))continue;
+    const row={epoch:r.epoch,result:Core.outcome(r.lock,r.close),bull:r.bull,bear:r.bear};
+    for(const s of HT.CPS){const end=s?r.lockTs-s:Infinity,start=r.lockTs-s-30;
+      row['up'+s]=sum(true,-Infinity,end);row['down'+s]=sum(false,-Infinity,end);row['newup'+s]=sum(true,start,end);row['newdown'+s]=sum(false,start,end)}
+    rows.push(row);
+  }
+  return rows;
+};
+HT.crowdEval=function(rows,fee){
+  return HT.CPS.map(s=>{const t={all:[0,0,0],big:[0,0,0],fresh:[0,0,0]};let inShare=0;
+    const add=(k,u,d,r)=>{if(u===d)return;const pick=u>d?'UP':'DOWN';t[k][0]++;t[k][1]+=pick===r.result?1:0;
+      t[k][2]+=Core.pnl(pick,{result:r.result,total:r.bull+r.bear,bull:r.bull,bear:r.bear},0.01,0.0001,fee)/0.01};
+    for(const r of rows){const u=r['up'+s],d=r['down'+s];inShare+=(u+d)/(r.bull+r.bear);add('all',u,d,r);
+      if(u+d>0&&Math.max(u,d)/(u+d)>=0.6)add('big',u,d,r);add('fresh',r['newup'+s],r['newdown'+s],r)}
+    const f=k=>({n:t[k][0],acc:t[k][0]?t[k][1]/t[k][0]:NaN,ret:t[k][0]?t[k][2]/t[k][0]:NaN});
+    return{s,in:rows.length?inShare/rows.length:0,all:f('all'),big:f('big'),fresh:f('fresh')};});
+};
+async function runCrowd(){
+  const msg=t=>$('htMsg').textContent=t,count=+$('cwN').value;
+  if(!S.epoch||S.fee===null)throw new Error('Wait until the status says Live.');
+  const rounds=[],end=S.epoch-2;
+  for(let i=0;i<count&&!HT.stop;i+=40){msg(`1/2 Reading rounds… ${i}/${count}`);
+    const res=await rpcBatch([...Array(Math.min(40,count-i))].map((_,j)=>[CONTRACT,SEL.round+(end-i-j).toString(16).padStart(64,'0')]));
+    for(const hx of res){if(!hx)continue;const r=Core.decodeRound(hx);r.startTs=Number(BigInt('0x'+hx.slice(66,130)));if(r.called&&r.total>0)rounds.push(r)}}
+  rounds.sort((a,b)=>a.epoch-b.epoch);if(!rounds.length)return[];
+  msg('2/2 Locating blocks…');
+  const top=await blockHead('latest'),lo=await blockAt(rounds[0].startTs-5,top);
+  let to=await blockAt(rounds[rounds.length-1].lockTs+5,top),size=2000,good=0,stuck=0;HT.note='';
+  const bets=new Map(),hi=to;
+  while(to>=lo&&!HT.stop){
+    const from=Math.max(lo,to-size+1),pts=[from];for(let b=from+500;b<to;b+=500)pts.push(b);if(to>from)pts.push(to);
+    let logs,heads;try{logs=await betLogs(from,to);heads=await blockHeads(pts)}catch(e){
+      good=0;if(size>250){size=Math.floor(size/2);await sleep(700);continue}
+      if(++stuck<3){await sleep(5000);continue}
+      if(bets.size){HT.note='Stopped early because the free nodes refused older history.';break}
+      throw new Error('No free node would return bet history, so this test cannot run. The live scoreboard still measures it. Details: '+e.message)}
+    stuck=0;
+    const timeOf=bn=>{let i=0;while(i<heads.length-2&&bn>heads[i+1].n)i++;const a=heads[i],b=heads[i+1]||a;return b.n===a.n?a.t:a.t+(bn-a.n)*(b.t-a.t)/(b.n-a.n)};
+    for(const x of logs){const ep=Number(BigInt(x.topics[2]));if(!bets.has(ep))bets.set(ep,[]);
+      bets.get(ep).push({t:x.blockTimestamp?Number(x.blockTimestamp):timeOf(Number(x.blockNumber)),up:x.topics[0].toLowerCase()===BETBULL,amt:Number(BigInt(x.data))/1e18})}
+    to=from-1;if(++good%25===0&&size<4000)size*=2;
+    msg(`2/2 Rebuilding pools… ${Math.min(100,Math.round(100*(hi-to)/Math.max(1,hi-lo)))}%`);
+    await sleep(60);
+  }
+  return HT.crowdRows(rounds,bets);
+}
+async function reportCrowd(rows){
+  if(rows.length<100){$('htOut').textContent=`Only ${rows.length} rounds could be rebuilt completely. At least 100 are needed. ${HT.note||''}`;$('htMsg').textContent='';return}
+  const e=HT.crowdEval(rows,S.fee),cell=x=>x.n?`${pc(x.acc)} <span class="dim">(${x.n})</span>`:'—';
+  $('htOut').innerHTML=`<table><tr><th>Seconds before lock</th><th>Final money already in</th><th>Bigger side right</th><th>When it holds 60%+</th><th>Newest 30s of money right</th><th>Return/bet</th></tr>${e.map(x=>
+    `<tr><td>${x.s?x.s+'s':'at lock'}</td><td>${pc(x.in,0)}</td><td>${cell(x.all)}</td><td>${cell(x.big)}</td><td>${cell(x.fresh)}</td><td class="${x.all.ret>0?'up':'dn'}">${x.all.n?pc(x.all.ret):'—'}</td></tr>`).join('')}</table>
+    <div class="dim">Return follows the bigger side, using final payouts, fee and gas. Bet times are accurate to about a second, and live readings arrive a second or two late, so each row is slightly optimistic. "At lock" can't be bet. With ${rows.length} rounds, treat differences under about ${Math.round(200*Math.sqrt(.25/rows.length))} points as noise.</div>`;
+  $('htMsg').textContent=`Done: ${rows.length} rounds rebuilt and matched to the contract. ${HT.note||''}`;
+}
+async function htGo(run,show){HT.stop=false;$('htRun').disabled=$('htEnd').disabled=$('cwRun').disabled=true;$('htOut').textContent='';
   try{HT.rows=await run(+$('htN').value);$('htCsv').disabled=!HT.rows.length;await show(HT.rows)}
   catch(e){$('htMsg').textContent=e.message}
-  $('htRun').disabled=$('htEnd').disabled=false;}
+  $('htRun').disabled=$('htEnd').disabled=$('cwRun').disabled=false;}
 $('htEnd').onclick=()=>htGo(runEnding,reportEnding);
+$('cwRun').onclick=()=>htGo(runCrowd,reportCrowd);
 $('htRun').onclick=()=>htGo(runHistory,report);
 $('htStop').onclick=()=>{HT.stop=true;$('htMsg').textContent='Stopping, then testing what has loaded…'};
 $('htCsv').onclick=()=>{if(!HT.rows.length)return;const c=Object.keys(HT.rows[0]).filter(k=>!['x','oid'].includes(k));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[c.join(',')].concat(HT.rows.map(r=>c.map(k=>r[k]).join(','))).join('\n')],{type:'text/csv'}));
-  a.download='liveRes' in HT.rows[0]?'ending60.csv':'rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+  a.download='up60' in HT.rows[0]?'crowd.csv':'liveRes' in HT.rows[0]?'ending60.csv':'rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 </script>
 <script id="caller">
 const C30KEY='pcs_calls60_v2';
@@ -681,12 +783,12 @@ const Fade={ref:null,at:0,loading:false,
   quant(a,q){const s=[...a].sort((x,y)=>x-y);return s[Math.floor(q*(s.length-1))]},
   // spot and fut: Maps of minute -> close
   thresholds(spot,fut){const mv=[],bs=[];for(const [t,v] of spot){const o=spot.get(t-300),f=fut.get(t);if(o)mv.push(Math.log(v/o));if(f)bs.push(f/v-1)}
-    if(mv.length<1500||bs.length<1500)return null;return{mvLo:Fade.quant(mv,.25),mvHi:Fade.quant(mv,.75),bLo:Fade.quant(bs,.25),bHi:Fade.quant(bs,.75)}},
+    if(mv.length<1500||bs.length<1500)return null;mv.sort((a,b)=>a-b);bs.sort((a,b)=>a-b);return{mvLo:Fade.quant(mv,.25),mvHi:Fade.quant(mv,.75),bLo:Fade.quant(bs,.25),bHi:Fade.quant(bs,.75),mv,bs}},
   rule(mv,basis,r){if(!r||!Number.isFinite(mv)||!Number.isFinite(basis))return null;return mv>r.mvHi&&basis>r.bHi?'DOWN':mv<r.mvLo&&basis<r.bLo?'UP':null},
   // thresholds adapt to the last ~3.5 days of minutes
   async refresh(){if(Fade.loading||Date.now()-Fade.at<1800000&&Fade.ref)return;Fade.loading=true;
     try{const end=Math.floor(now()/60)*60-60,from=end-5000*60;
-      const [s,f]=await Promise.all([minuteCloses(SPOTK,from,end,1000),minuteCloses(FUTK,from,end,1500)]);
+      const [s,f]=await Promise.all([minuteCloses(SPOTK,from,end,1000,()=>false),minuteCloses(FUTK,from,end,1500,()=>false)]);
       const r=Fade.thresholds(s,f);if(r){Fade.ref=r;Fade.at=Date.now()}}catch(e){}finally{Fade.loading=false}},
   async read(){const t=Math.floor(now()),m=Math.floor(t/60)*60-60,q=(base,a)=>klines(base,a);
     const [old,s,f]=await Promise.all([q(SPOTK,`?symbol=BNBUSDT&interval=1s&limit=2&startTime=${(t-307)*1000}`),
@@ -720,16 +822,14 @@ async function call30(){
   const warm=S.gaps.length>=40,liveEpoch=S.live.epoch;
   c30Busy=true;orcBusy=true;
   try{
-    const sigP=Fade.ref?Promise.race([Fade.read().catch(()=>null),sleep(6000).then(()=>null)]):Promise.resolve(null);
-    const o=await runOracle(1500,['live']),L=o.live,sig=await sigP,fade=sig?Fade.rule(sig.mv,sig.basis,Fade.ref):null;if(!L||L.epoch!==liveEpoch)return;
+    const o=await runOracle(1500,['live']),L=o.live;if(!L||L.epoch!==liveEpoch)return;
     const f=Learner.end(S.oracle,S.spot,typicalGap(),L.lock,S.sigma||0.0006,Math.max(L.rem,5)),x=f.x;
     const past=scored(),hist=Learner.hist,learned=!!hist||past.length>=50;
     const final=learned?Learner.p(Learner.fit(past.slice(-600),hist||Learner.identity,hist?200:3),x):L.p;
     const pick=final>=0.5?'UP':'DOWN',conf=Math.max(final,1-final),strong=conf>=0.8&&warm;
-    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,fade,fadeSeen:!!sig,warm,learned});saveCalls();
+    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,warm,learned});saveCalls();
     const at=new Date().toLocaleTimeString();
-    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${strong?pick:'TOO CLOSE: '+pick}</div><div>#${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div><div class="dim">${learned?'Corrected using '+(hist?'your history backtest plus ':'')+past.length+' live calls (simulation said '+pc(L.p,0)+' UP).':'No correction yet: run the 1-minute backtest below, or wait for 50 scored calls ('+past.length+' so far).'}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
-    $('c30Next').innerHTML=`<div class="big ${fade?(fade==='UP'?'up':'dn'):'amb'}">${fade?'LEAN '+fade:'SKIP'}</div><div>#${Number(epoch)} • ${fade?'fade pattern triggered. Experimental: 54% in past data, not proven.':sig?'fade pattern not triggered.':'pattern data not ready, so no signal.'}</div>`;
+    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${pick}</div><div><b>${strong?'CONFIDENT':'CLOSE CALL'}</b> • #${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div><div class="dim">${learned?'Corrected using '+(hist?'your history backtest plus ':'')+past.length+' live calls (simulation said '+pc(L.p,0)+' UP).':'No correction yet: run the 1-minute backtest below, or wait for 50 scored calls ('+past.length+' so far).'}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
   }catch(e){}finally{c30Busy=false;orcBusy=false}
 }
 function renderScore(){
@@ -740,9 +840,7 @@ function renderScore(){
     line('Ending round, 80%+ calls',L.filter(c=>Math.max(c.p,1-c.p)>=0.8).map(c=>[c.pick,c.liveRes])),
     (()=>{const l=L.filter(c=>c.learned);if(!l.length)return 'Self-correction: not active yet';
       const br=k=>l.reduce((a,c)=>a+(c[k]-(c.liveRes==='UP'?1:0))**2,0)/l.length;
-      return `Error score on ${l.length} corrected calls (lower is better): corrected ${br('p').toFixed(3)} vs simulation alone ${br('raw').toFixed(3)}`})(),
-    line('Next round LEAN calls',calls.filter(c=>c.fade&&(c.res==='UP'||c.res==='DOWN')).map(c=>[c.fade,c.res])),
-    (()=>{const l=calls.filter(c=>c.fade&&Number.isFinite(c.fadeRet));return l.length?`LEAN return per bet after fee and gas: ${pc(l.reduce((a,c)=>a+c.fadeRet,0)/l.length)} over ${l.length}`:'LEAN return per bet: nothing settled yet'})()].join('<br>')+'<br>Judge LEAN calls only after several hundred. Until the return stays positive, treat them as paper only.';
+      return `Error score on ${l.length} corrected calls (lower is better): corrected ${br('p').toFixed(3)} vs simulation alone ${br('raw').toFixed(3)}`})()].join('<br>');
 }
 async function settle30(){
   let n=0;
@@ -750,12 +848,83 @@ async function settle30(){
     try{
       for(const [key,ep] of [['liveRes',c.liveEpoch],['res',c.epoch]]){
         if(c[key]||ep>=S.epoch-1)continue;n++;const r=await getRound(ep);
-        if(r.called){c[key]=Core.outcome(r.lock,r.close);
-          if(key==='res'&&c.fade)c.fadeRet=Core.pnl(c.fade,{result:c[key],total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,S.fee)/0.01;}else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
+        if(r.called)c[key]=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
     }catch(e){}
   }
   saveCalls();renderScore();
 }
+// ---------- Next round: always a call, read from the betting pool, never SKIP
+const NXKEY='pcs_next_v1';
+let nexts=[];try{nexts=JSON.parse(localStorage.getItem(NXKEY))||[]}catch(e){}
+const saveNexts=()=>{try{localStorage.setItem(NXKEY,JSON.stringify(nexts.slice(-5000)))}catch(e){}};
+const Next={CP:[60,30,15,8],TIERS:['STRONG','MEDIUM','WEAK','COIN FLIP'],
+  // how often the pool's bigger side won in 5,988 recorded rounds, using the pools as they stood AT LOCK
+  past:{STRONG:0.626,MEDIUM:0.573,WEAK:0.532,'COIN FLIP':0.517},
+  rank(s,v){let lo=0,hi=s.length;while(lo<hi){const m=(lo+hi)>>1;if(s[m]<v)lo=m+1;else hi=m}return lo/s.length},
+  // price pattern for every round: lean against a recent run-up with rich futures
+  price(mv,basis,ref){if(!ref||!Number.isFinite(mv)||!Number.isFinite(basis))return null;
+    const k=(Next.rank(ref.mv,mv)+Next.rank(ref.bs,basis))/2;return{side:k<0.5?'UP':'DOWN',strong:Math.abs(k-0.5)>=0.22,fade:Fade.rule(mv,basis,ref)}},
+  decide(bull,bear,price){const total=bull+bear,share=total>0?Math.max(bull,bear)/total:0.5;
+    const crowd=bull>bear?'UP':bear>bull?'DOWN':null,p=price?price.side:null,pick=crowd||p;if(!pick)return null;
+    const tier=!crowd||share<0.55?'COIN FLIP':share>=0.6?'STRONG':p===crowd?'MEDIUM':'WEAK';
+    return{pick,tier,share,crowd,value:price&&price.fade&&crowd&&price.fade!==crowd?price.fade:null}}
+};
+let NX={epoch:0,price:null,reading:false,tried:0};
+function nextTick(){
+  const n=S.next;if(!n||S.fee===null)return;
+  if(NX.epoch!==n.epoch)NX={epoch:n.epoch,price:null,reading:false,tried:0};
+  const rem=n.lockTs-now(),st=NX;
+  if(rem<=61&&rem>44&&!st.price&&Fade.ref&&!st.reading&&Date.now()-st.tried>3000){st.reading=true;st.tried=Date.now();
+    Fade.read().then(s=>{if(s)st.price=Next.price(s.mv,s.basis,Fade.ref)}).catch(()=>{}).finally(()=>st.reading=false)}
+  const d=Next.decide(n.bull,n.bear,st.price);
+  if(d&&fresh()&&!S.paused)for(const t of Next.CP){
+    if(rem>t||rem<=t-4||(t===60&&st.reading&&rem>57))continue;
+    let rec=nexts.find(x=>x.epoch===n.epoch);if(!rec){rec={epoch:n.epoch,cp:{}};nexts.push(rec)}
+    if(!rec.cp[t]){rec.cp[t]={pick:d.pick,tier:d.tier,share:+d.share.toFixed(4),value:d.value};if(st.price)rec.price=st.price.side;saveNexts()}
+  }
+  renderNext(n,rem,d);
+}
+function renderNext(n,rem,d){
+  const el=$('c30Next');
+  if(!fresh()||S.paused){el.innerHTML=`<div class="amb">${S.paused?'Market is paused.':'Data is stale. Waiting to reconnect.'}</div>`;return}
+  if(!d){el.innerHTML=n.total>0?`Pools on #${Number(n.epoch)} are exactly even right now.`:`Waiting for the first bets on #${Number(n.epoch)}.`;return}
+  const stake=Math.max(0.001,+$('stake').value||0.01),pay=Core.payout(n.total,d.pick==='UP'?n.bull:n.bear,stake,S.fee),upShare=n.total?n.bull/n.total:0.5;
+  const price=NX.price?`${NX.price.side} (${NX.price.strong?'strong':'weak'})`:rem>60?'read at 1:00':Fade.ref?'not read this round':'loading, or futures data unavailable';
+  const when=rem<=0?'locked, final reading':rem>60?`early read, likely to change • locks in ${cd(rem)}`:`live • locks in ${cd(rem)}`;
+  const last=[...nexts].reverse().find(r=>r.epoch<n.epoch&&r.res&&r.cp[15]);
+  el.innerHTML=`<div class="big ${d.pick==='UP'?'up':'dn'}">${d.pick}</div>
+    <div><b>${d.tier}</b> • this setup was right ${pc(Next.past[d.tier],0)} in past rounds, judged on the pool at lock. Earlier readings are likely weaker.</div>
+    <div>Pool: <span class="up">UP ${pc(upShare,0)}</span> / <span class="dn">DOWN ${pc(1-upShare,0)}</span> of ${n.total.toFixed(2)} BNB</div>
+    <div>Price pattern: ${price}</div>
+    <div>${d.pick} pays ${pay.toFixed(2)}x now. The bigger side wins more often but pays less: following it lost about 6% per bet in past rounds.</div>
+    ${d.value?`<div class="amb"><b>Value spot: ${d.value}.</b> Smaller side, backed by the price pattern. Past: 51% right, +11% per bet, give or take 11%. Could be luck.</div>`:''}
+    <div class="dim">#${Number(n.epoch)} • ${when}</div>
+    ${last?`<div class="dim">Last settled: #${Number(last.epoch)} said ${last.cp[15].pick} at 15s, result ${last.res} ${last.res==='REFUND'?'':last.cp[15].pick===last.res?'✓':'✗'}</div>`:''}`;
+}
+function renderNextScore(){
+  const done=nexts.filter(r=>['UP','DOWN','HOUSE'].includes(r.res)&&Number.isFinite(r.total));
+  const row=(name,list)=>{const n=list.length,w=list.filter(([p,r])=>p===r.res).length,[lo,hi]=Core.wilson(w,n);
+    const ret=n?list.reduce((a,[p,r])=>a+Core.pnl(p,{result:r.res,total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,S.fee||0.03)/0.01,0)/n:0;
+    return `<tr><td>${name}</td><td>${n}</td><td>${n?pc(w/n,0):'—'}</td><td>${n?pc(lo,0)+'–'+pc(hi,0):'—'}</td><td class="${n?(ret>0?'up':'dn'):''}">${n?pc(ret):'—'}</td></tr>`};
+  const at=(t,f=()=>true)=>done.filter(r=>r.cp[t]&&f(r.cp[t])).map(r=>[r.cp[t].pick,r]);
+  $('nxScore').innerHTML=`<table><tr><th>Call</th><th>Rounds</th><th>Right</th><th>Likely range</th><th>Return/bet</th></tr>
+    ${Next.CP.map(t=>row(t+'s before lock',at(t))).join('')}${row('STRONG only, 15s',at(15,c=>c.tier==='STRONG'))}
+    ${row('Value spots, 15s',done.filter(r=>r.cp[15]&&r.cp[15].value).map(r=>[r.cp[15].value,r]))}
+    ${row('Price pattern alone',done.filter(r=>r.price).map(r=>[r.price,r]))}</table>
+    Return is after fee and gas. Wait for several hundred rounds before believing any row.`;
+}
+async function settleNext(){
+  let k=0;
+  for(const r of nexts){if(r.res||r.epoch>=S.epoch-1)continue;if(k++>=5)break;
+    try{const x=await getRound(r.epoch);
+      if(x.called)Object.assign(r,{res:Core.outcome(x.lock,x.close),total:x.total,bull:x.bull,bear:x.bear});else if(now()>x.closeTs+S.buffer)r.res='REFUND'}catch(e){}}
+  if(k){saveNexts();renderNextScore()}
+}
+// read the pool every second in the closing stretch
+let fastBusy=false;
+async function fastPool(){if(fastBusy||!S.next)return;const rem=S.next.lockTs-now();if(rem>20||rem<1)return;fastBusy=true;
+  try{const r=await getRound(S.next.epoch);if(S.next&&r.epoch===S.next.epoch)S.next=r}catch(e){}finally{fastBusy=false}}
+renderNextScore();setInterval(nextTick,500);setInterval(fastPool,1000);setInterval(settleNext,10000);
 renderScore();setInterval(call30,500);setInterval(settle30,11000);
 </script>
 <script id="sync">
@@ -776,6 +945,18 @@ const Merge={
     const o={epoch:r.epoch,liveEpoch:r.liveEpoch,p:r.p,raw:M.prob(r.raw)?r.raw:r.p,pick:r.pick,fade:M.side(r.fade),fadeSeen:r.fadeSeen===true,warm:r.warm===true,learned:r.learned===true};
     if(Array.isArray(r.x)&&r.x.length===4&&r.x.every(M.num))o.x=r.x.slice();
     for(const k of ['liveRes','res'])if(M.out(r[k]))o[k]=r[k];if(M.num(r.fadeRet))o.fadeRet=r.fadeRet;return o;},
+  next(r){const M=Merge;if(!r||!M.int(r.epoch)||!r.cp)return null;const o={epoch:r.epoch,cp:{}};
+    for(const t of Next.CP){const c=r.cp[t];if(c&&M.side(c.pick)&&Next.TIERS.includes(c.tier)&&M.prob(c.share))o.cp[t]={pick:c.pick,tier:c.tier,share:c.share,value:M.side(c.value)}}
+    if(M.side(r.price))o.price=r.price;
+    if(r.res==='REFUND')o.res=r.res;else if(M.out(r.res)&&[r.total,r.bull,r.bear].every(M.num))Object.assign(o,{res:r.res,total:r.total,bull:r.bull,bear:r.bear});
+    return o;},
+  nextInto(list,incoming){const at=new Map(list.map(r=>[r.epoch,r]));let added=0,filled=0;
+    for(const n of incoming){if(!n)continue;const o=at.get(n.epoch);
+      if(!o){list.push(n);at.set(n.epoch,n);added++;continue}
+      for(const t in n.cp)if(!o.cp[t]){o.cp[t]=n.cp[t];filled++}
+      if(!o.price&&n.price)o.price=n.price;
+      if(!o.res&&n.res){for(const k of ['res','total','bull','bear'])if(n[k]!==undefined)o[k]=n[k];filled++}}
+    list.sort((a,b)=>a.epoch-b.epoch);return{added,filled};},
   // add missing rounds; for shared rounds only fill in missing results
   into(list,incoming,key,results){const at=new Map(list.map((r,i)=>[key(r),i]));let added=0,filled=0;
     for(const n of incoming){if(!n)continue;const k=key(n);
@@ -791,13 +972,14 @@ function applyData(d){
   if(d.t==='paper'){add(Merge.into(log,d.rows.map(Merge.paper),r=>r.epoch,['res']));save();render()}
   if(d.t==='cal'){add(Merge.into(cal,d.rows.map(Merge.cal),r=>r.kind+r.epoch,['res']));saveCal();renderCal()}
   if(d.t==='calls'){add(Merge.into(calls,d.rows.map(Merge.call),r=>r.epoch,['liveRes','res','fadeRet']));saveCalls();renderScore()}
+  if(d.t==='next'){add(Merge.nextInto(nexts,d.rows.map(Merge.next)));saveNexts();renderNextScore()}
   if(d.t==='weights'){const w=d.w,mine=readWeights();
     if(w&&Array.isArray(w.w)&&w.w.length===4&&w.w.every(Merge.num)&&Merge.num(w.last)&&(!mine||w.last>mine.last)){
       Learner.hist=w.w.slice();try{localStorage.setItem(ENDKEY,JSON.stringify({w:w.w,n:+w.n||0,last:w.last}))}catch(e){}}}
   return{a,f};
 }
 function sendAll(conn){
-  for(const [t,list] of [['paper',log],['cal',cal],['calls',calls]]){const l=list.slice(-5000);
+  for(const [t,list] of [['paper',log],['cal',cal],['calls',calls],['next',nexts]]){const l=list.slice(-5000);
     for(let i=0;i<l.length;i+=40)conn.send({t,rows:l.slice(i,i+40)});}
   const w=readWeights();if(w)conn.send({t:'weights',w});
   conn.send({t:'done'});

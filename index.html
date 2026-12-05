@@ -89,6 +89,13 @@ input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   <div id="hist" class="dim" style="margin-top:8px"></div>
 </div>
 
+<div class="card">
+  <h2>History tester — do signals beat a coin flip?</h2>
+  <div class="dim">Rebuilds what was knowable 10s before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
+  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><button id="htRun">Run test</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
+  <div id="htMsg" class="dim"></div><div id="htOut" class="scroll"></div>
+</div>
+
 <div class="card"><h2>Recent paper rounds</h2><div class="scroll"><table><thead><tr><th>Epoch</th><th>Momentum</th><th>Oracle gap</th><th>High payout</th><th>Result</th></tr></thead><tbody id="log"></tbody></table></div></div>
 
 <script id="core">
@@ -434,6 +441,133 @@ renderCal();
 render();connect();syncMarket();poll();
 setInterval(()=>{tick();maybeRecord()},500);
 setInterval(poll,3000);setInterval(settle,10000);setInterval(syncMarket,60000);
+</script>
+<script id="history">
+const HT={F:{ret60:'BNB move 60s',ret10:'BNB move 10s',flow60:'Order flow 60s',flow10:'Order flow 10s',btc60:'BTC move 60s',basis:'Futures premium',gap:'Spot vs Chainlink',all:'All combined'},stop:false,rows:[]};
+HT.fit=function(X,y){const k=X[0].length,w=new Array(k+1).fill(0),n=X.length;
+  for(let it=0;it<150;it++){const g=new Array(k+1).fill(0);
+    for(let i=0;i<n;i++){let z=w[k];for(let j=0;j<k;j++)z+=w[j]*X[i][j];const e=1/(1+Math.exp(-z))-y[i];for(let j=0;j<k;j++)g[j]+=e*X[i][j];g[k]+=e}
+    for(let j=0;j<=k;j++)w[j]-=0.5*(g[j]/n+(j<k?0.02*w[j]:0));}
+  return w;};
+// train only on earlier rounds, score the next block, repeat
+HT.walk=function(rows,feats,minTrain,block,fee){
+  const d=[];let hit=0,bm=0,bb=0,ret=0;
+  for(let s=minTrain;s<rows.length;s+=block){
+    const tr=rows.slice(0,s),te=rows.slice(s,s+block);
+    const st=feats.map(f=>{const v=tr.map(r=>r[f]).filter(Number.isFinite),m=v.reduce((a,b)=>a+b,0)/(v.length||1);
+      return[m,Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/(v.length||1))||1]});
+    const x=r=>feats.map((f,j)=>Number.isFinite(r[f])?Math.max(-5,Math.min(5,(r[f]-st[j][0])/st[j][1])):0);
+    const w=HT.fit(tr.map(x),tr.map(r=>r.up)),base=tr.reduce((a,r)=>a+r.up,0)/tr.length;
+    for(const r of te){const v=x(r);let z=w[feats.length];v.forEach((q,j)=>z+=w[j]*q);const p=1/(1+Math.exp(-z)),a=(p-r.up)**2,b=(base-r.up)**2;
+      bm+=a;bb+=b;d.push(b-a);const pick=p>0.5?1:0;if(pick===r.up)hit++;
+      ret+=Core.pnl(pick?'UP':'DOWN',{result:r.up?'UP':'DOWN',total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,fee)/0.01;}
+  }
+  const n=d.length;if(n<2)return null;
+  const m=d.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(d.reduce((a,b)=>a+(b-m)**2,0)/(n-1));
+  return{n,acc:hit/n,skill:1-bm/bb,z:sd?m/(sd/Math.sqrt(n)):0,ret:ret/n};
+};
+// candles must all have closed before the decision time
+HT.features=function(bnb,btc,dec){
+  const ok=k=>k.filter(c=>c[0]<=(dec-1)*1000&&c[0]>=(dec-61)*1000),a=ok(bnb),b=ok(btc);
+  if(a.length<55||b.length<55)return null;
+  const mv=(k,n)=>Math.log(+k[k.length-1][4]/+k[Math.max(0,k.length-1-n)][4]);
+  const fl=n=>{let v=0,t=0;for(const c of a.slice(-n)){v+=+c[5];t+=+c[9]}return v?(2*t-v)/v:0};
+  return{ret60:mv(a,60),ret10:mv(a,10),flow60:fl(60),flow10:fl(10),btc60:mv(b,60),spot:+a[a.length-1][4]};
+};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function rpcBatch(reqs){
+  for(let attempt=0;attempt<8;attempt++){
+    const url=RPCS[attempt%RPCS.length],c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
+    try{const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(reqs.map((q,i)=>({jsonrpc:'2.0',id:i,method:'eth_call',params:[{to:q[0],data:q[1]},'latest']})))});
+      const j=await r.json();if(!Array.isArray(j))throw new Error('no batch');
+      const out=new Array(reqs.length).fill(null);for(const x of j)if(x.result&&x.result!=='0x')out[x.id]=x.result;
+      if(out.filter(Boolean).length<reqs.length*0.9)throw new Error('partial');
+      return out;
+    }catch(e){await sleep(500*(attempt+1))}finally{clearTimeout(t)}
+  }
+  throw new Error('Blockchain nodes are refusing requests. Wait a few minutes and retry.');
+}
+let nextSlot=0;
+async function klines(base,q){
+  for(let attempt=0;attempt<5;attempt++){
+    nextSlot=Math.max(Date.now(),nextSlot+30);await sleep(nextSlot-Date.now()); // about 33 requests/s
+    try{const r=await fetch(base+q,{signal:AbortSignal.timeout(10000)});
+      if(r.status===429||r.status===418){$('htMsg').textContent='Binance asked us to slow down. Pausing 60s…';await sleep(60000);continue}
+      if(!r.ok)throw new Error(r.status);return await r.json();}catch(e){await sleep(1000*(attempt+1))}
+  }
+  return null;
+}
+const SPOTK='https://data-api.binance.vision/api/v3/klines',FUTK='https://fapi.binance.com/fapi/v1/klines';
+async function minuteCloses(base,from,to,limit){
+  const m=new Map();
+  for(let t=from;t<to;t+=limit*60){if(HT.stop)break;
+    const k=await klines(base,`?symbol=BNBUSDT&interval=1m&limit=${limit}&startTime=${t*1000}`);if(!k)return m;
+    for(const c of k)m.set(c[0]/1000,+c[4]);}
+  return m;
+}
+async function runHistory(count){
+  const msg=t=>$('htMsg').textContent=t;
+  if(!S.epoch||!S.oracleAddr||S.fee===null)throw new Error('Wait until the status says Live.');
+  const rounds=[],end=S.epoch-2;
+  for(let i=0;i<count&&!HT.stop;i+=40){
+    msg(`1/4 Reading rounds from the contract… ${i}/${count}`);
+    const eps=[...Array(Math.min(40,count-i))].map((_,j)=>end-i-j);
+    const res=await rpcBatch(eps.map(e=>[CONTRACT,SEL.round+e.toString(16).padStart(64,'0')]));
+    for(const hx of res){if(!hx)continue;const r=Core.decodeRound(hx);
+      if(r.called&&r.total>0&&r.close!==r.lock){r.oid=BigInt('0x'+hx.slice(2+6*64,2+7*64));rounds.push(r)}}
+  }
+  rounds.sort((a,b)=>a.epoch-b.epoch);
+  if(!rounds.length)return[];
+  msg('2/4 Loading futures candles…');
+  const from=Math.floor(rounds[0].lockTs/60)*60-180,to=rounds[rounds.length-1].lockTs;
+  const fut=await minuteCloses(FUTK,from,to,1500),spotm=fut.size?await minuteCloses(SPOTK,from,to,1000):new Map();
+  const rows=[];let done=0,idx=0;
+  async function worker(){
+    while(idx<rounds.length&&!HT.stop){const r=rounds[idx++],dec=r.lockTs-10,q=s=>`?symbol=${s}&interval=1s&limit=61&startTime=${(dec-61)*1000}`;
+      const [a,b]=await Promise.all([klines(SPOTK,q('BNBUSDT')),klines(SPOTK,q('BTCUSDT'))]);
+      const f=a&&b&&HT.features(a,b,dec);
+      if(f){const mt=Math.floor(dec/60)*60-60; // last fully closed minute
+        f.basis=fut.has(mt)&&spotm.has(mt)?fut.get(mt)/spotm.get(mt)-1:NaN;
+        rows.push(Object.assign(f,{epoch:r.epoch,dec,oid:r.oid,gap:NaN,up:r.close>r.lock?1:0,total:r.total,bull:r.bull,bear:r.bear}))}
+      if(++done%25===0)msg(`3/4 Loading second-by-second prices… ${done}/${rounds.length}`);}
+  }
+  await Promise.all([...Array(8)].map(worker));
+  rows.sort((a,b)=>a.epoch-b.epoch);
+  // Chainlink answer that was already published at decision time
+  try{for(let i=0;i<rows.length&&!HT.stop;i+=8){
+    msg(`4/4 Reading past Chainlink updates… ${i}/${rows.length}`);
+    const part=rows.slice(i,i+8),reqs=[];
+    for(const r of part)for(let k=0;k<6;k++)reqs.push([S.oracleAddr,'0x9a6fc8f5'+(r.oid-BigInt(k)).toString(16).padStart(64,'0')]);
+    const res=await rpcBatch(reqs);
+    part.forEach((r,n)=>{for(let k=0;k<6;k++){const hx=res[n*6+k];if(!hx)continue;
+      const at=Number(BigInt('0x'+hx.slice(2+3*64,2+4*64)));
+      if(at>0&&at<=r.dec-3){r.gap=r.spot/(Number(BigInt('0x'+hx.slice(66,130)))/1e8)-1;break}}});
+  }}catch(e){rows.forEach(r=>r.gap=NaN)}
+  return rows;
+}
+async function report(rows){
+  if(rows.length<800){$('htOut').textContent=`Only ${rows.length} usable rounds. At least 800 are needed.`;return}
+  const minTrain=Math.max(500,Math.floor(rows.length*0.3)),out=[];
+  for(const f of Object.keys(HT.F)){
+    const feats=f==='all'?Object.keys(HT.F).filter(x=>x!=='all'):[f];
+    const have=f==='all'?1:rows.filter(r=>Number.isFinite(r[f])).length/rows.length;
+    $('htMsg').textContent=`Testing ${HT.F[f]}…`;await sleep(30);
+    out.push([f,have<0.8?null:HT.walk(rows,feats,minTrain,250,S.fee)]);
+  }
+  $('htOut').innerHTML='<table><tr><th>Signal</th><th>Rounds</th><th>Right</th><th>Skill</th><th>z</th><th>Return/bet</th><th>Verdict</th></tr>'+out.map(([f,r])=>r?
+    `<tr><td>${HT.F[f]}</td><td>${r.n}</td><td>${(r.acc*100).toFixed(1)}%</td><td>${(r.skill*100).toFixed(2)}%</td><td>${r.z.toFixed(2)}</td><td class="${r.ret>0?'up':'dn'}">${(r.ret*100).toFixed(1)}%</td><td>${r.z>2.7?(r.ret>0?'worth watching':'predicts, loses'):'not proven'}</td></tr>`:
+    `<tr><td>${HT.F[f]}</td><td colspan="6">data unavailable</td></tr>`).join('')+'</table><div class="dim">Return/bet uses each round\'s real final payout, the fee, and 0.0001 BNB gas on a 0.01 BNB bet. It assumes you bet every test round and ignores failed or late transactions. "Worth watching" needs z above 2.7; confirm it on new rounds before trusting it.</div>';
+  $('htMsg').textContent=`Done: ${rows.length} rounds, epochs ${rows[0].epoch}–${rows[rows.length-1].epoch}.`;
+}
+$('htRun').onclick=async()=>{HT.stop=false;$('htRun').disabled=true;$('htOut').textContent='';
+  try{HT.rows=await runHistory(+$('htN').value);$('htCsv').disabled=!HT.rows.length;await report(HT.rows)}
+  catch(e){$('htMsg').textContent=e.message}
+  $('htRun').disabled=false;};
+$('htStop').onclick=()=>{HT.stop=true;$('htMsg').textContent='Stopping, then testing what has loaded…'};
+$('htCsv').onclick=()=>{const c=['epoch','up','ret60','ret10','flow60','flow10','btc60','basis','gap','bull','bear','total'];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[c.join(',')].concat(HT.rows.map(r=>c.map(k=>r[k]).join(','))).join('\n')],{type:'text/csv'}));
+  a.download='rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 </script>
 </body>
 </html>

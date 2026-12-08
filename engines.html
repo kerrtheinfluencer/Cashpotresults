@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Boat Engine Lab</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+:root{--bg:#e9edee;--panel:#fff;--ink:#152127;--mute:#56676f;--line:#cdd6da;--accent:#f2b705;--on:#1b1500;--good:#13744a;--bad:#b3261e;--stage:#cfd9dd;--head:'Barlow Condensed','Arial Narrow',sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1619;--panel:#182226;--ink:#e8eef0;--mute:#9badb5;--line:#2c3b41;--good:#4fd39a;--bad:#ff7d72;--stage:#1d292e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1619;--panel:#182226;--ink:#e8eef0;--mute:#9badb5;--line:#2c3b41;--good:#4fd39a;--bad:#ff7d72;--stage:#1d292e;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif;padding-block:10px 24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--head);margin:0;line-height:1.15}h1{font-size:26px}h2{font-size:22px}h3{font-size:18px}p{margin:0}
+header,.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+header{justify-content:space-between;margin-bottom:10px}
+button,a.btn{font:600 14px Barlow,system-ui,sans-serif;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:6px;cursor:pointer;text-decoration:none}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start}
+.stage{display:flex;flex-direction:column;gap:8px;min-width:0;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg)}
+#view{position:relative;height:min(68vh,620px);background:var(--stage);border:1px solid var(--line);border-radius:8px;overflow:hidden;touch-action:none}
+#view canvas{display:block}
+#badge{position:absolute;left:8px;top:8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 12px;font:700 20px var(--head);pointer-events:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+label{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:center;font-size:13.5px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.state{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line);padding-block:3px}
+.mute{color:var(--mute);font-size:13.5px}.ok{color:var(--good)}.no{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left;vertical-align:top}
+.opts{display:flex;flex-direction:column;gap:6px}.opts button{text-align:left}
+.opts button.right{border-color:var(--good);color:var(--good)}.opts button.wrong{border-color:var(--bad);color:var(--bad)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#view{height:44vh;height:44svh}.stage{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Boat Engine Lab</h1>
+  <div class="row">
+    <a class="btn" href="index.html">← Batteries</a>
+    <button id="t4" aria-pressed="true">4-stroke</button>
+    <button id="t2" aria-pressed="false">2-stroke</button>
+    <button id="tO" aria-pressed="false">Outboard</button>
+    <button id="tQ" aria-pressed="false">Quiz</button>
+  </div>
+</header>
+<main>
+  <section class="stage">
+    <div id="view"><div id="badge">Loading…</div></div>
+    <div class="row"><button id="play">Pause</button><button id="step">Next stroke</button><button id="cam">Reset camera</button></div>
+    <label>Speed<input id="speed" type="range" min="10" max="360" value="90"></label>
+    <label id="angleRow">Crank angle<input id="angle" type="range" min="0" max="719" value="0"></label>
+  </section>
+  <section class="panel" id="panel"></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+/* ---- Engine timing (angles measured from top dead centre) ---- */
+const R=0.5, L=1.5, CROWN=0.3, HEAD=2.58, BORE=0.6;
+const rad=d=>d*Math.PI/180;
+const pinY=a=>R*Math.cos(rad(a))+Math.sqrt(L*L-Math.pow(R*Math.sin(rad(a)),2));
+const EX_OPEN=100, TR_OPEN=120;               // 2-stroke port timing, typical teaching values
+const EX_TOP=pinY(EX_OPEN)+CROWN, TR_TOP=pinY(TR_OPEN)+CROWN, PORT_BOT=pinY(180)+CROWN;
+const STROKES4=[
+ {name:'1. Intake', color:0x4aa8ff, text:'The piston moves down. The intake valve is open and a fresh air and fuel mixture is drawn into the cylinder. (Direct-injection engines draw in air only and add fuel later.)'},
+ {name:'2. Compression', color:0x8f7bff, text:'Both valves are closed. The piston moves up and squeezes the mixture. The spark plug fires just before the top.'},
+ {name:'3. Power', color:0xff7a1a, text:'Both valves are closed. The burning gas pushes the piston down. This is the only stroke that makes power.'},
+ {name:'4. Exhaust', color:0x8b9296, text:'The exhaust valve is open. The piston moves up and pushes the burnt gas out.'}];
+function state4(a){
+  const i=Math.floor(a/180)%4;
+  return {i, intake:a<180?Math.sin(rad(a)):0, exhaust:a>=540?Math.sin(rad(a-540)):0, spark:a>=345&&a<372};
+}
+function state2(a){
+  a%=360;
+  return {i:a<180?0:1, ex:a>EX_OPEN&&a<360-EX_OPEN, tr:a>TR_OPEN&&a<360-TR_OPEN, reed:a>360-TR_OPEN, spark:a>=342||a<10};
+}
+const STROKES2=[
+ {name:'Downstroke: power', text:'The burning gas pushes the piston down. Near the bottom the piston uncovers the exhaust port, then the transfer port. Fresh mixture squeezed in the crankcase rushes up and helps push the burnt gas out.'},
+ {name:'Upstroke: compression', text:'The piston moves up, covers the ports and squeezes the mixture. Underneath it, the crankcase pulls in fresh mixture through the reed valve. The spark plug fires near the top.'}];
+
+/* ---- 3D ---- */
+let renderer,scene,camera,groups={},eng4,eng2,out,mode='4',angle=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cam={t:0,p:1.45,r:8,base:8};
+const col=c=>new THREE.Color(c).convertSRGBToLinear();
+const std=(c,r=0.4,m=0.6,x={})=>new THREE.MeshStandardMaterial(Object.assign({color:col(c),roughness:r,metalness:m},x));
+function add(parent,geo,mat,x=0,y=0,z=0){ const o=new THREE.Mesh(geo,mat); o.position.set(x,y,z); parent.add(o); return o; }
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+const cyl=(r,h,s=40)=>new THREE.CylinderGeometry(r,r,h,s);
+function tag(parent,text,x,y,z=0.5,w=1){
+  const c=document.createElement('canvas'); c.width=512; c.height=96; const g=c.getContext('2d');
+  g.fillStyle='rgba(12,20,24,.88)'; g.fillRect(0,0,512,96); g.fillStyle='#fff'; g.font='600 52px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,256,50);
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding;
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,toneMapped:false})); s.scale.set(w,w*0.19,1); s.position.set(x,y,z); s.renderOrder=5; parent.add(s);
+}
+function pipe(parent,pts,r,color,opacity){
+  const curve=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+  add(parent,new THREE.TubeGeometry(curve,32,r,20), std(color,0.3,0.4,{transparent:true,opacity,depthWrite:false,side:THREE.DoubleSide}));
+  return curve;
+}
+function flow(parent,curve,color){
+  const dots=[...Array(14)].map(()=>add(parent,new THREE.SphereGeometry(0.045,8,8), new THREE.MeshBasicMaterial({color})));
+  return (on,time)=>dots.forEach((d,i)=>{ d.visible=on; if(on){ d.position.copy(curve.getPoint((i/14+time)%1)); d.position.z+=Math.sin(i*2.4)*0.07; d.position.x+=Math.cos(i*1.7)*0.04; } });
+}
+function engine(two){
+  const g=new THREE.Group(); scene.add(g);
+  const iron=std('#7d868c',0.45,0.7), cut=std('#c9d0d4',0.35,0.8), alu=std('#d9dde0',0.28,0.85), steel=std('#9aa3a9',0.25,0.9), dark=std('#343c42',0.6,0.5);
+  // back half of the cylinder wall
+  add(g,new THREE.CylinderGeometry(0.62,0.62,1.7,48,1,true,Math.PI/2,Math.PI), std('#566067',0.35,0.7,{side:THREE.DoubleSide}),0,1.73,0);
+  // sectioned wall faces, with gaps where the ports are
+  const wall=(x,gapLo,gapHi)=>{
+    const seg=(a,b)=>{ if(b-a>0.01){ add(g,box(0.16,b-a,0.3),cut,x,(a+b)/2,-0.15); for(let y=a+0.08;y<b-0.05;y+=0.16) add(g,box(0.26,0.045,0.24),iron,x+Math.sign(x)*0.19,y,-0.16); } };
+    if(gapLo==null) seg(0.9,HEAD); else { seg(0.9,gapLo); seg(gapHi,HEAD); }
+  };
+  if(two){ wall(0.70,PORT_BOT,EX_TOP); wall(-0.70,PORT_BOT,TR_TOP); } else { wall(0.70); wall(-0.70); }
+  // cylinder head
+  add(g,box(1.7,0.22,0.5),iron,0,HEAD+0.11,-0.28);
+  // spark plug
+  const px=0;
+  add(g,cyl(0.07,0.2),std('#f4f1ea',0.2,0),px,HEAD+0.4,0);
+  add(g,cyl(0.1,0.12,6),steel,px,HEAD+0.24,0);
+  add(g,cyl(0.025,0.14),steel,px,HEAD+0.07,0);
+  add(g,cyl(0.04,0.1),steel,px,HEAD+0.55,0);
+  const spark=add(g,new THREE.IcosahedronGeometry(0.13,0), new THREE.MeshBasicMaterial({color:0xfff3a0}),0,HEAD-0.06,0.05);
+  const flash=new THREE.PointLight(0xffaa33,0,4); flash.position.set(0,2.35,0.8); g.add(flash);
+  // piston
+  const piston=new THREE.Group(); g.add(piston);
+  add(piston,cyl(BORE-0.015,0.55),alu,0,CROWN-0.275,0);
+  [0.22,0.14,0.06].forEach(y=>add(piston,new THREE.TorusGeometry(BORE-0.012,0.018,8,48),dark,0,y,0).rotation.x=Math.PI/2);
+  add(piston,cyl(0.11,0.06),steel,0,0,BORE-0.01).rotation.x=Math.PI/2;
+  // connecting rod and crankshaft
+  const rod=new THREE.Group(); g.add(rod);
+  add(rod,box(0.17,L,0.1),steel,0,0,0);
+  add(rod,cyl(0.14,0.14),steel,0,-L/2,0).rotation.x=Math.PI/2;
+  add(rod,cyl(0.11,0.14),steel,0,L/2,0).rotation.x=Math.PI/2;
+  rod.position.z=BORE+0.07;
+  const crank=new THREE.Group(); g.add(crank);
+  const web=add(crank,new THREE.CylinderGeometry(0.62,0.62,0.14,48,1,false,-Math.PI/2,Math.PI),dark,0,0,0.38); web.rotation.x=Math.PI/2;
+  add(crank,box(0.32,R+0.2,0.14),iron,0,R/2,0.45);
+  add(crank,cyl(0.09,0.4),steel,0,R,0.66).rotation.x=Math.PI/2;
+  add(crank,cyl(0.14,0.9),steel,0,0,0.25).rotation.x=Math.PI/2;
+  // crankcase
+  add(g,new THREE.TorusGeometry(0.9,0.09,16,64),iron,0,0,0.1);
+  add(g,new THREE.CircleGeometry(0.9,64), std('#8d979d',0.6,0.3,{side:THREE.DoubleSide}),0,0,-0.1);
+  // gas above the piston
+  const gasMat=new THREE.MeshBasicMaterial({color:0x4aa8ff,transparent:true,opacity:0.3,depthWrite:false});
+  const gas=add(g,cyl(BORE-0.03,1),gasMat);
+  const e={g,piston,rod,crank,spark,flash,gas,gasMat};
+  if(!two){
+    const inP=pipe(g,[[-1.7,3.5,0],[-0.8,3.2,0],[-0.34,2.68,0]],0.17,'#4aa8ff',0.28);
+    const exP=pipe(g,[[0.34,2.68,0],[0.8,3.2,0],[1.7,3.5,0]],0.17,'#9aa0a4',0.35);
+    e.inFlow=flow(g,inP,0x2f8fff); e.exFlow=flow(g,exP,0x4c5357);
+    const valve=x=>{
+      const v=new THREE.Group(); g.add(v); v.position.x=x;
+      add(v,new THREE.CylinderGeometry(0.05,0.19,0.07,32),steel,0,HEAD-0.02,0.1);
+      add(v,cyl(0.035,1.0),steel,0,HEAD+0.47,0.1);
+      for(let k=0;k<5;k++) add(v,new THREE.TorusGeometry(0.09,0.018,8,24),std('#c9862f',0.3,0.8),0,HEAD+0.6+k*0.07,0.1).rotation.x=Math.PI/2;
+      add(v,cyl(0.12,0.05),steel,0,HEAD+0.97,0.1);
+      const cam=new THREE.Group(); cam.position.set(x,HEAD+1.17,0.1); g.add(cam);
+      add(cam,cyl(0.13,0.16),dark).rotation.x=Math.PI/2;
+      add(cam,cyl(0.08,0.16),dark,0,-0.1,0).rotation.x=Math.PI/2;
+      add(cam,cyl(0.035,0.2),steel).rotation.x=Math.PI/2;
+      return {v,cam};
+    };
+    e.vIn=valve(-0.33); e.vEx=valve(0.33);
+    tag(g,'Intake',-1.55,3.95); tag(g,'Exhaust',1.55,3.95); tag(g,'Spark plug',0,4.25); tag(g,'Piston',-1.4,1.9); tag(g,'Connecting rod',-1.45,1.05,0.8,1.25); tag(g,'Crankshaft',-1.45,0,0.8);
+  } else {
+    const exY=(EX_TOP+PORT_BOT)/2, trY=(TR_TOP+PORT_BOT)/2;
+    const exP=pipe(g,[[0.66,exY,-0.05],[1.2,exY,-0.05],[1.75,exY-0.35,-0.05]],0.15,'#9aa0a4',0.35);
+    const trP=pipe(g,[[-0.5,0.55,-0.05],[-1.05,0.8,-0.05],[-0.98,1.3,-0.05],[-0.62,trY,-0.05],[-0.2,trY+0.35,-0.05],[0,2.2,-0.05]],0.1,'#4aa8ff',0.3);
+    const reedP=pipe(g,[[2.0,-0.1,0],[1.35,-0.15,0],[0.4,-0.2,0.05]],0.16,'#4aa8ff',0.28);
+    e.exFlow=flow(g,exP,0x4c5357); e.inFlow=flow(g,trP,0x2f8fff); e.reedFlow=flow(g,reedP,0x2f8fff);
+    const reed=new THREE.Group(); reed.position.set(0.92,0.04,0.22); g.add(reed);
+    add(reed,box(0.035,0.36,0.14),std('#d33a2c',0.35,0.5),0,-0.18,0); e.reed=reed;
+    e.caseGas=add(g,new THREE.CircleGeometry(0.82,48), new THREE.MeshBasicMaterial({color:0x4aa8ff,transparent:true,opacity:0.15,depthWrite:false}),0,0,-0.08);
+    tag(g,'Exhaust port',1.6,2.05,0.5,1.15); tag(g,'Transfer port',-1.6,1.8,0.5,1.15); tag(g,'Reed valve',1.6,0.35); tag(g,'Spark plug',0,3.5); tag(g,'Crankcase',-1.5,-0.55);
+  }
+  return e;
+}
+function outboard(){
+  const g=new THREE.Group(); scene.add(g);
+  const paint=std('#1f2a33',0.25,0.4), ghost=std('#5b7f99',0.2,0.3,{transparent:true,opacity:0.22,depthWrite:false,side:THREE.DoubleSide});
+  const steel=std('#b8c0c5',0.25,0.9), iron=std('#7d868c',0.45,0.7), brass=std('#c9a04a',0.3,0.9);
+  const cowl=add(g,new THREE.SphereGeometry(1,40,28),ghost,0,3.05,0); cowl.scale.set(1.15,0.8,0.7);
+  add(g,box(0.75,0.85,0.55),std('#8d979d',0.4,0.7,{transparent:true,opacity:0.55}),-0.3,2.95,0);
+  [3.18,2.75].forEach(y=>add(g,cyl(0.17,0.55),iron,0.3,y,0).rotation.z=Math.PI/2);
+  const fly=add(g,cyl(0.42,0.12),steel,-0.3,3.5,0);
+  add(fly,box(0.1,0.14,0.7),paint);
+  add(g,box(0.55,1.9,0.34),ghost,-0.3,1.45,0);
+  const shaft=add(g,cyl(0.06,3.2,16),steel,-0.3,1.75,0);
+  add(shaft,box(0.16,0.12,0.05),brass,0,1.1,0);
+  add(g,box(1.9,0.07,0.9),paint,0,0.55,0);
+  const pump=add(g,cyl(0.2,0.16),std('#222',0.8,0),-0.3,0.82,0);
+  for(let i=0;i<6;i++){ const v=add(pump,box(0.46,0.1,0.045),std('#111',0.9,0)); v.rotation.y=i*Math.PI/6; }
+  const hous=add(g,new THREE.SphereGeometry(0.38,32,20),ghost,-0.15,0,0); hous.scale.set(2.2,0.85,0.85);
+  const g1=add(g,new THREE.CylinderGeometry(0.1,0.2,0.14,18),brass,-0.3,0.2,0); g1.rotation.x=Math.PI;
+  const pshaft=new THREE.Group(); g.add(pshaft);
+  add(pshaft,cyl(0.055,1.5,16),steel,0.45,0,0).rotation.z=Math.PI/2;
+  const g2=add(pshaft,new THREE.CylinderGeometry(0.11,0.21,0.12,18),brass,-0.12,0,0); g2.rotation.z=Math.PI/2;
+  add(pshaft,cyl(0.18,0.34),paint,1.05,0,0).rotation.z=Math.PI/2;
+  for(let i=0;i<3;i++){
+    const arm=new THREE.Group(); arm.position.x=1.05; arm.rotation.x=i*Math.PI*2/3; pshaft.add(arm);
+    const blade=add(arm,new THREE.SphereGeometry(0.28,24,16),steel,0,0.4,0); blade.scale.set(0.14,1.25,0.85); blade.rotation.y=0.55;
+  }
+  add(g,box(0.5,0.5,0.06),paint,-0.1,-0.5,0);
+  add(g,box(0.3,1.1,0.8),paint,-0.85,1.9,0);
+  tag(g,'Powerhead',-1.9,3.2); tag(g,'Flywheel',-1.5,3.9); tag(g,'Driveshaft',-1.6,1.4); tag(g,'Water pump',1.15,0.85,0.5,1.1); tag(g,'Gearcase',-1.6,-0.1); tag(g,'Propeller',1.35,-0.75); tag(g,'Transom clamp',-1.85,2.2,0.5,1.2);
+  return {g,fly,shaft,pump,pshaft};
+}
+function pose(e,a,two,time){
+  const pin=pinY(a);
+  e.piston.position.y=pin;
+  const cx=-R*Math.sin(rad(a)), cy=R*Math.cos(rad(a));   // crank pin
+  e.crank.rotation.z=rad(a);
+  e.rod.position.set(cx/2,(cy+pin)/2,e.rod.position.z);
+  e.rod.rotation.z=Math.atan2(cx,pin-cy);
+  const top=pin+CROWN, h=Math.max(0.02,HEAD-top);
+  e.gas.scale.y=h; e.gas.position.y=top+h/2;
+  let spark, color, glow=0;
+  if(!two){
+    const s=state4(a); spark=s.spark; color=STROKES4[s.i].color;
+    if(s.i===2) glow=1-(a-360)/180;
+    e.vIn.v.position.y=-0.16*s.intake; e.vEx.v.position.y=-0.16*s.exhaust;
+    e.vIn.cam.rotation.z=rad((a-90)/2); e.vEx.cam.rotation.z=rad((a-630)/2);
+    e.inFlow(s.intake>0.05,time); e.exFlow(s.exhaust>0.05,time);
+  } else {
+    const s=state2(a); spark=s.spark;
+    const burning=a<EX_OPEN;
+    if(burning) glow=1-a/180;
+    color=burning?0xff7a1a: s.ex?0x8b9296:0x8f7bff;
+    e.inFlow(s.tr,time); e.exFlow(s.ex,time); e.reedFlow(s.reed,time);
+    e.reed.rotation.z=s.reed?-0.5:0;
+    e.caseGas.material.opacity= a<TR_OPEN?0.15+0.3*a/TR_OPEN:0.15;
+  }
+  e.gasMat.color.setHex(color); e.gasMat.opacity=0.18+0.45*Math.min(1,0.25/h)+0.35*Math.max(0,glow);
+  e.spark.visible=spark; if(spark) e.spark.scale.setScalar(0.7+Math.random()*0.7);
+  e.flash.intensity=spark?2.5:2*Math.max(0,glow);
+}
+const VIEWS={'4':{y:1.75,h:6.0,w:4.4},'2':{y:1.35,h:5.4,w:4.5},'O':{y:1.6,h:5.8,w:4.9}};
+function place(){
+  const v=VIEWS[mode==='Q'?'4':mode];
+  camera.position.set(cam.r*Math.sin(cam.p)*Math.sin(cam.t), v.y+cam.r*Math.cos(cam.p), cam.r*Math.sin(cam.p)*Math.cos(cam.t));
+  camera.lookAt(0,v.y,0);
+}
+function fit(){
+  if(!camera) return;
+  const v=VIEWS[mode==='Q'?'4':mode], t=Math.tan(rad(camera.fov/2));
+  cam.base=Math.max(v.h/(2*t), v.w/(2*t*camera.aspect))+0.6; cam.r=cam.base; cam.t=0; cam.p=1.45; place();
+}
+function init(){
+  const view=$('view');
+  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputEncoding=THREE.sRGBEncoding; renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  view.prepend(renderer.domElement);
+  scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(34,1,0.1,100);
+  const env=new THREE.Scene(); env.background=new THREE.Color(0.2,0.22,0.25);
+  [[0,6,2,8,0.2,6,2.4],[-7,1,3,0.2,5,5,1.3],[7,2,1,0.2,4,4,0.8]].forEach(([x,y,z,w,h,d,k])=>add(env,box(w,h,d),new THREE.MeshBasicMaterial({color:new THREE.Color(k,k,k)}),x,y,z));
+  scene.environment=new THREE.PMREMGenerator(renderer).fromScene(env,0.04).texture;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x33454d,0.5));
+  const sun=new THREE.DirectionalLight(0xffffff,0.9); sun.position.set(-3,6,6); scene.add(sun);
+  eng4=engine(false); eng2=engine(true); out=outboard();
+  const resize=()=>{ renderer.setSize(view.clientWidth,view.clientHeight); camera.aspect=view.clientWidth/view.clientHeight; camera.updateProjectionMatrix(); fit(); };
+  new ResizeObserver(resize).observe(view);
+  const pts=new Map(); let pinch=0; const dom=renderer.domElement;
+  const span=()=>{ const [a,b]=[...pts.values()]; return Math.hypot(a.x-b.x,a.y-b.y); };
+  const zoom=k=>{ cam.r=Math.min(cam.base*1.5,Math.max(cam.base*0.5,cam.r*k)); place(); };
+  dom.onpointerdown=e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); dom.setPointerCapture(e.pointerId); if(pts.size===2) pinch=span(); };
+  dom.onpointermove=e=>{ const p=pts.get(e.pointerId); if(!p) return; const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
+    if(pts.size===2){ const d=span(); if(d>0) zoom(pinch/d); pinch=d; return; }
+    cam.t=Math.max(-1.1,Math.min(1.1,cam.t-dx*0.006)); cam.p=Math.max(0.7,Math.min(1.8,cam.p-dy*0.005)); place(); };
+  dom.onpointerup=dom.onpointercancel=e=>pts.delete(e.pointerId);
+  dom.addEventListener('wheel',e=>{ e.preventDefault(); zoom(1+Math.sign(e.deltaY)*0.08); },{passive:false});
+}
+
+/* ---- Panels ---- */
+let live=null;
+const el=(tag,html,cls)=>{ const e=document.createElement(tag); if(html!=null) e.innerHTML=html; if(cls) e.className=cls; return e; };
+function enginePanel(two){
+  const P=$('panel'); P.innerHTML='';
+  const name=el('h3'), text=el('p'), states=el('div');
+  P.append(el('h2',two?'2-stroke cycle':'4-stroke cycle'),
+    el('p',two?'One power stroke every <b>1 turn</b> of the crankshaft. Ports in the cylinder wall do the job of valves.':'One power stroke every <b>2 turns</b> of the crankshaft. Valves control what goes in and out.'),
+    name,text,states);
+  P.append(el('h3','On the boat'));
+  P.append(el('p',two?'Oil is mixed with the fuel, or injected by an oil pump, because the mixture passes through the crankcase. Use the oil type and ratio in the engine maker\'s manual. Too little oil can seize the engine.':'Engine oil stays in its own sump and does not mix with the fuel. Check the dipstick before use and change the oil and filter as the manual says.'));
+  P.append(el('h3','Compare'));
+  P.append(el('table','<tr><th></th><th>2-stroke</th><th>4-stroke</th></tr><tr><td>Turns per power stroke</td><td>1</td><td>2</td></tr><tr><td>Weight for the same power</td><td>Usually lighter</td><td>Usually heavier</td></tr><tr><td>Parts</td><td>Fewer, simpler</td><td>More: valves, camshaft</td></tr><tr><td>Fuel use and smoke</td><td>Often higher, especially older carburetted types</td><td>Usually lower and quieter</td></tr>'));
+  P.append(el('p','This is a single cylinder in slow motion. Timing angles are typical teaching values and differ between engines.','mute'));
+  let last='';
+  live=()=>{
+    const a=two?angle%360:angle; let n,t,list;
+    if(two){ const s=state2(a); n=STROKES2[s.i].name; t=STROKES2[s.i].text; list=[['Exhaust port',s.ex],['Transfer port',s.tr],['Reed valve',s.reed],['Spark',s.spark]]; }
+    else { const s=state4(a); n=STROKES4[s.i].name; t=STROKES4[s.i].text; list=[['Intake valve',s.intake>0.02],['Exhaust valve',s.exhaust>0.02],['Spark',s.spark]]; }
+    const key=n+list.map(x=>x[1]).join();
+    if(key===last) return; last=key;
+    name.textContent=n; text.textContent=t; $('badge').textContent=n;
+    states.innerHTML=list.map(([k,v])=>`<div class="state"><span>${k}</span><b>${k==='Spark'?(v?'FIRING':'off'):(v?'OPEN':'closed')}</b></div>`).join('');
+  };
+}
+function outboardPanel(){
+  const P=$('panel'); P.innerHTML=''; live=null; $('badge').textContent='Outboard layout';
+  P.append(el('h2','How an outboard drives the boat'),el('p','Both 2-stroke and 4-stroke outboards follow this path. In an outboard the crankshaft stands upright and the cylinders lie flat.'));
+  [['Powerhead','The engine itself, under the cowling. It turns the crankshaft.'],['Flywheel','Smooths the turning and, with magnets, helps make electricity and spark.'],['Driveshaft','Carries the turning force down to the gearcase.'],['Water pump','A rubber impeller that pushes outside water up to cool the engine. Check the tell-tale stream. If no water comes out, stop the engine. Never run it dry.'],['Gearcase','Gears turn the drive 90 degrees. It holds its own gear oil. Milky oil means water is getting in.'],['Propeller','Pushes water back so the boat moves forward. Remove the key or lanyard before touching it.']]
+    .forEach(([h,t])=>P.append(el('p',`<b>${h}.</b> ${t}`)));
+  P.append(el('p','Simplified model: real outboards also have a clutch for forward, neutral and reverse.','mute'));
+}
+const QUIZ=[
+ ['How many crankshaft turns does a 4-stroke need for one power stroke?',['1','2','4'],1,'Four strokes take two full turns.'],
+ ['Which is the correct 4-stroke order?',['Intake, compression, power, exhaust','Intake, power, compression, exhaust','Compression, intake, exhaust, power'],0,'Suck, squeeze, bang, blow.'],
+ ['During the compression stroke of a 4-stroke, the valves are…',['both open','both closed','intake open only'],1,'Closed valves trap the mixture so it can be squeezed.'],
+ ['What usually controls gas flow in a simple 2-stroke cylinder?',['A camshaft','Ports covered and uncovered by the piston','The propeller'],1,'The piston opens and closes the ports.'],
+ ['How is a 2-stroke engine lubricated?',['Oil in a separate sump only','Cooling water','Oil mixed with the fuel or injected'],2,'The oil travels with the mixture through the crankcase.'],
+ ['No water comes from the tell-tale while running. What should you do?',['Stop the engine and find the fault','Increase speed','Carry on, it is normal'],0,'The engine may not be cooling and can overheat.']];
+function quizPanel(){
+  const P=$('panel'); live=null; $('badge').textContent='Quiz';
+  let i=0, score=0;
+  const show=()=>{
+    P.innerHTML='';
+    if(i>=QUIZ.length){
+      P.append(el('h2',`Score: ${score} / ${QUIZ.length}`), el('p',`${Math.round(score/QUIZ.length*100)}%. Show this screen to your instructor.`));
+      const b=el('button','Try again'); b.onclick=()=>{i=0;score=0;show();}; P.append(b); return;
+    }
+    const [q,opts,right,why]=QUIZ[i], box=el('div',null,'opts'), fb=el('p'), next=el('button',i+1<QUIZ.length?'Next question':'See score');
+    next.hidden=true; next.onclick=()=>{i++;show();};
+    opts.forEach((o,k)=>{ const b=el('button',o); b.onclick=()=>{
+      [...box.children].forEach((c,j)=>{ c.disabled=true; if(j===right) c.className='right'; });
+      if(k===right) score++; else b.className='wrong';
+      fb.textContent=(k===right?'Correct. ':'Not correct. ')+why; fb.className=k===right?'ok':'no'; next.hidden=false; }; box.append(b); });
+    P.append(el('p',`Question ${i+1} of ${QUIZ.length}`,'mute'), el('h2',q), box, fb, next);
+  };
+  show();
+}
+function go(m){
+  mode=m;
+  [['t4','4'],['t2','2'],['tO','O'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
+  if(scene){ eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'; fit(); }
+  const eng=m==='4'||m==='2';
+  $('step').hidden=!eng; $('angleRow').hidden=!eng;
+  $('angle').max=m==='2'?359:719; angle%=m==='2'?360:720;
+  // the quiz hides the moving model so it cannot be used to read off answers
+  document.querySelector('.stage').hidden=m==='Q';
+  document.querySelector('main').style.gridTemplateColumns=m==='Q'?'minmax(0,1fr)':'';
+  if(m==='O') outboardPanel(); else if(m==='Q') quizPanel(); else enginePanel(m==='2');
+}
+$('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go('O'); $('tQ').onclick=()=>go('Q');
+const setPlay=v=>{ playing=v; $('play').textContent=v?'Pause':'Play'; };
+$('play').onclick=()=>setPlay(!playing);
+$('step').onclick=()=>{ setPlay(false); angle=((Math.floor(angle/180)+1)*180+90)%(mode==='2'?360:720); };
+$('cam').onclick=fit;
+$('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
+try{ if(!window.THREE) throw 0; init(); }
+catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }
+go('4'); setPlay(playing);
+let prev=0, spin=0, time=0;
+requestAnimationFrame(function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(0.05,(now-prev)/1000)||0; prev=now;
+  if(playing){ const d=+$('speed').value*dt; angle=(angle+d)%(mode==='2'?360:720); spin+=d; time+=dt*1.2; }
+  if(mode!=='O' && mode!=='Q'){ $('angle').value=Math.floor(angle); }
+  if(live) live();
+  if(!scene || mode==='Q') return;
+  if(mode==='4') pose(eng4,angle,false,time);
+  else if(mode==='2') pose(eng2,angle,true,time);
+  else { const s=rad(spin); out.fly.rotation.y=s; out.shaft.rotation.y=s; out.pump.rotation.y=s; out.pshaft.rotation.x=s*0.55; }
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>

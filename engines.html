@@ -30,6 +30,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .mute{color:var(--mute);font-size:13.5px}.ok{color:var(--good)}.no{color:var(--bad)}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left;vertical-align:top}
 .opts{display:flex;flex-direction:column;gap:6px}.opts button{text-align:left}
+.opts button[aria-expanded="true"]{border-color:var(--accent);font-weight:500}.opts button:disabled{opacity:.7}ol{margin:0;padding-left:20px}pre{background:var(--bg);padding:10px;border-radius:6px;white-space:pre-wrap;margin:0}
 .opts button.right{border-color:var(--good);color:var(--good)}.opts button.wrong{border-color:var(--bad);color:var(--bad)}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#view{height:44vh;height:44svh}.stage{position:static}}
 </style>
@@ -42,6 +43,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px
     <button id="t4" aria-pressed="true">4-stroke</button>
     <button id="t2" aria-pressed="false">2-stroke</button>
     <button id="tO" aria-pressed="false">Outboard</button>
+    <button id="tF" aria-pressed="false">Fault finding</button>
     <button id="tQ" aria-pressed="false">Quiz</button>
   </div>
 </header>
@@ -84,10 +86,19 @@ const STROKES2=[
 let renderer,scene,camera,groups={},eng4,eng2,out,mode='4',angle=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cam={t:0,p:1.45,r:8,base:8};
 const col=c=>new THREE.Color(c).convertSRGBToLinear();
-const std=(c,r=0.4,m=0.6,x={})=>new THREE.MeshStandardMaterial(Object.assign({color:col(c),roughness:r,metalness:m},x));
-function add(parent,geo,mat,x=0,y=0,z=0){ const o=new THREE.Mesh(geo,mat); o.position.set(x,y,z); parent.add(o); return o; }
+/* surface grain so metal and paint do not look like smooth plastic */
+let grainTex=null;
+function grain(){
+  if(grainTex) return grainTex;
+  const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d'), img=g.createImageData(256,256);
+  for(let i=0;i<img.data.length;i+=4){ const v=105+Math.random()*150; img.data[i]=img.data[i+1]=img.data[i+2]=v; img.data[i+3]=255; }
+  g.putImageData(img,0,0);
+  grainTex=new THREE.CanvasTexture(c); grainTex.wrapS=grainTex.wrapT=THREE.RepeatWrapping; grainTex.repeat.set(3,3); grainTex.anisotropy=8; return grainTex;
+}
+const std=(c,r=0.4,m=0.6,x={})=>{ const g=grain(), k=m>0.2; return new THREE.MeshStandardMaterial(Object.assign({color:col(c),roughness:k?Math.min(1,r*1.35):r,metalness:m,roughnessMap:k?g:null,bumpMap:k?g:null,bumpScale:0.0025},x)); };
+function add(parent,geo,mat,x=0,y=0,z=0){ const o=new THREE.Mesh(geo,mat); o.position.set(x,y,z); o.castShadow=o.receiveShadow=!!mat.isMeshStandardMaterial&&!mat.transparent; parent.add(o); return o; }
 const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
-const cyl=(r,h,s=40)=>new THREE.CylinderGeometry(r,r,h,s);
+const cyl=(r,h,s=64)=>new THREE.CylinderGeometry(r,r,h,s);
 function tag(parent,text,x,y,z=0.5,w=1){
   const c=document.createElement('canvas'); c.width=512; c.height=96; const g=c.getContext('2d');
   g.fillStyle='rgba(12,20,24,.88)'; g.fillRect(0,0,512,96); g.fillStyle='#fff'; g.font='600 52px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,256,50);
@@ -314,6 +325,26 @@ function outboard(){
 
   const drops=[[up,16,0],[tell,6,0],[stream,22,1]].map(([c,n,wet])=>({c,d:[...Array(n)].map(()=>add(wt,new THREE.SphereGeometry(wet?0.028:0.022,10,10),new THREE.MeshBasicMaterial({color:0x2f8fff})))}));
 
+  /* service parts and fittings */
+  const clamp=(p,x,y,z,r)=>{ const t=add(p,new THREE.TorusGeometry(r,0.011,10,32),steel(),x,y,z); t.rotation.y=Math.PI/2; add(p,box(0.025,0.025,0.025),steel(),x,y+r,z); };
+  clamp(fuel,-1.1,2.43,0.32,0.038); clamp(fuel,-0.48,2.52,0.43,0.038);
+  add(fuel,cyl(0.1,0.07),alu(),-0.04,2.62,0.38).rotation.x=Math.PI/2;
+  [0,1,2,3,4,5].forEach(i=>bolt(fuel,-0.04+Math.cos(i*1.047)*0.075,2.62+Math.sin(i*1.047)*0.075,0.42));
+  add(ph,cyl(0.1,0.2),black(),0.17,2.62,-0.36); add(ph,cyl(0.104,0.025),std('#f2b705',0.35,0.4),0.17,2.65,-0.36);
+  cylX(ph,0.09,0.09,alu(),0.6,3.5,-0.14); bolt(ph,0.6,3.57,-0.08);
+  add(ph,box(0.012,1.08,0.58),black(),0.03,3.02,0); add(ph,box(0.012,1.07,0.42),red(),0.43,3.02,0);
+  add(ign,box(0.24,0.3,0.1),black(),-0.2,3.02,0.34); add(ign,box(0.17,0.09,0.012),std('#d9dde0',0.5,0.2),-0.2,3.04,0.397);
+  for(let k=0;k<7;k++) add(ign,box(0.018,0.2,0.07),alu(),-0.56+k*0.03,2.98,0.32);
+  [['#111418',0],['#e0b11e',0.025],['#2f8a4a',0.05],['#d8dcdf',0.075]].forEach(([c,o])=>hose(ign,[[-0.2,2.87,0.37+o*0.4],[-0.1+o,2.78,0.46],[0.2+o,2.9,0.42],[0.27+o*0.3,3.18,0.42]],0.01,std(c,0.5,0.1)));
+  [[-0.58,2.7],[-0.58,3.02],[-0.58,3.34]].forEach(([x,y])=>{ cylX(fuel,0.1,0.025,black(),x,y,0.12); bolt(fuel,x,y+0.09,0.17); bolt(fuel,x,y-0.09,0.17); });
+  add(st,cyl(0.012,0.3),brass(),0.18,3.66,0.18).rotation.z=0.5;
+  const rec=part('Flywheel'); cylX(rec,0.035,0.14,black(),-0.92,3.55,0.2); add(rec,cyl(0.04,0.2),black(),-1.0,3.55,0.2);
+  const shift=part('Gears and clutch'); hose(shift,[[-0.62,2.4,-0.3],[-0.58,1.6,-0.16],[-0.57,0.62,-0.06],[-0.55,0.2,0],[-0.45,0,0]],0.018,steel());
+  add(shift,box(0.05,0.28,0.05),black(),-0.86,2.5,0.46).rotation.z=0.5; add(shift,new THREE.SphereGeometry(0.06,20,16),red(),-0.93,2.62,0.46);
+  [[-0.5,2.36],[-0.2,2.36],[0.2,2.36],[0.6,2.4]].forEach(([x,y])=>[0.53,-0.53].forEach(z=>bolt(br,x,y,z)));
+  [-0.45,-0.15,0.15,0.45].forEach(x=>add(br,cyl(0.02,0.03,6),steel(),x,0.655,0.2));
+  [[-0.55,0.52],[0.04,0.52],[-0.25,-0.0]].forEach(([x,y])=>cylZ(gc,0.035,0.66,steel(),x,y===0?0.24:y,0,6));
+
   const L2=(text,x,y,z,w=1.05)=>tag(labels,text,x,y,z,w);
   L2('Flywheel',-1.15,4.25,0.5); L2('Starter motor',0.9,4.2,0.5,1.15); L2('Spark plugs',1.65,3.2,0.5,1.1); L2('Powerhead',1.65,2.8,0.5); L2('Fuel system',-1.75,3.15,0.5,1.1);
   L2('Tiller',-1.9,2.25,0.5,0.75); L2('Transom clamp',-1.85,1.55,0.5,1.2); L2('Driveshaft',-1.35,1.05,0.5); L2('Exhaust',0.95,1.55,0.5,0.85); L2('Water pump',0.95,0.98,0.5,1.05);
@@ -362,7 +393,7 @@ function pose(e,a,two,time){
   e.spark.visible=spark; if(spark) e.spark.scale.setScalar(0.7+Math.random()*0.7);
   e.flash.intensity=spark?2.5:2*Math.max(0,glow);
 }
-const VIEWS={'4':{y:1.75,h:6.0,w:4.4},'2':{y:1.35,h:5.4,w:4.5},'O':{y:1.7,h:5.9,w:5.3}};
+const VIEWS={'F':{y:1.7,h:5.9,w:5.3},'4':{y:1.75,h:6.0,w:4.4},'2':{y:1.35,h:5.4,w:4.5},'O':{y:1.7,h:5.9,w:5.3}};
 function place(){
   const v=VIEWS[mode==='Q'?'4':mode];
   camera.position.set(cam.r*Math.sin(cam.p)*Math.sin(cam.t), v.y+cam.r*Math.cos(cam.p), cam.r*Math.sin(cam.p)*Math.cos(cam.t));
@@ -383,7 +414,11 @@ function init(){
   [[0,6,2,8,0.2,6,2.4],[-7,1,3,0.2,5,5,1.3],[7,2,1,0.2,4,4,0.8]].forEach(([x,y,z,w,h,d,k])=>add(env,box(w,h,d),new THREE.MeshBasicMaterial({color:new THREE.Color(k,k,k)}),x,y,z));
   scene.environment=new THREE.PMREMGenerator(renderer).fromScene(env,0.04).texture;
   scene.add(new THREE.HemisphereLight(0xffffff,0x33454d,0.5));
-  const sun=new THREE.DirectionalLight(0xffffff,0.9); sun.position.set(-3,6,6); scene.add(sun);
+  const sun=new THREE.DirectionalLight(0xffffff,1.15); sun.position.set(-3,7,6); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.012; sun.shadow.radius=3;
+  const sc=sun.shadow.camera; sc.left=sc.bottom=-5; sc.right=sc.top=5; scene.add(sun);
+  const rim=new THREE.DirectionalLight(0xbfdcff,0.7); rim.position.set(5,3,-5); scene.add(rim);
+  renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  const floor=add(scene,new THREE.PlaneGeometry(30,30),new THREE.ShadowMaterial({opacity:0.11}),0,-1.25,0); floor.rotation.x=-Math.PI/2; floor.receiveShadow=true;
   eng4=engine(false); eng2=engine(true); out=outboard();
   const resize=()=>{ renderer.setSize(view.clientWidth,view.clientHeight); camera.aspect=view.clientWidth/view.clientHeight; camera.updateProjectionMatrix(); fit(); };
   new ResizeObserver(resize).observe(view);
@@ -393,7 +428,7 @@ function init(){
   dom.onpointerdown=e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); dom.setPointerCapture(e.pointerId); if(pts.size===2) pinch=span(); };
   dom.onpointermove=e=>{ const p=pts.get(e.pointerId); if(!p) return; const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
     if(pts.size===2){ const d=span(); if(d>0) zoom(pinch/d); pinch=d; return; }
-    cam.t=mode==='O'?cam.t-dx*0.006:Math.max(-1.1,Math.min(1.1,cam.t-dx*0.006)); cam.p=Math.max(0.7,Math.min(1.8,cam.p-dy*0.005)); place(); };
+    cam.t=(mode==='O'||mode==='F')?cam.t-dx*0.006:Math.max(-1.1,Math.min(1.1,cam.t-dx*0.006)); cam.p=Math.max(0.7,Math.min(1.8,cam.p-dy*0.005)); place(); };
   dom.onpointerup=dom.onpointercancel=e=>pts.delete(e.pointerId);
   dom.addEventListener('wheel',e=>{ e.preventDefault(); zoom(1+Math.sign(e.deltaY)*0.08); },{passive:false});
 }
@@ -437,6 +472,111 @@ function outboardPanel(){
   if(out){ out.highlight(null); out.cover(false); out.labels.visible=true; }
   P.append(toggles,info,list,el('p','A teaching model of a small tiller outboard. Layout differs between makes, and the gear shift linkage and wiring are left out.','mute'));
 }
+/* ---- Fault finding ---- */
+// each check: [label, finding, part to light up, true if this finding reveals the cause]
+const FAULTS=[
+ {title:'Cranks but will not start', symptom:'The engine turns over strongly but never fires. It ran well yesterday.',
+  checks:[['Look at the kill switch lanyard','The clip is not fitted on the kill switch.','Tiller and throttle',1],['Test for spark with a spark tester','No spark on any cylinder.','Spark plugs and coils',1],['Check the fuel filter bowl','Clean fuel, no water.','Fuel system'],['Squeeze the primer bulb','It firms up normally.','Fuel system'],['Look at the tell-tale','Nothing yet, the engine is not running.','Water tube and tell-tale']],
+  cause:['Kill switch lanyard not fitted','Water in the fuel','Worn water pump impeller'], fix:['Clip the lanyard on, attach it to the operator and start','Replace the fuel pump','Spray starting fluid until it fires'],
+  steps:['Put the gear in neutral.','Fit the lanyard clip fully on the kill switch.','Clip the other end to the operator.','Start, and test that pulling the clip stops the engine.']},
+ {title:'Starts, then splutters and dies', symptom:'After refuelling at a new place the engine runs rough, splutters and stops.',
+  checks:[['Check the fuel filter bowl','A clear layer of water sits under the fuel.','Fuel system',1],['Test for spark with a spark tester','Good spark on all cylinders.','Spark plugs and coils'],['Check the tank vent','The vent is open.','Fuel system'],['Inspect the propeller','No damage.','Propeller'],['Check the gear oil','Clean and full.','Gearcase']],
+  cause:['Water in the fuel','Flat battery','Spun propeller hub'], fix:['Drain the water, replace the filter and remove the bad fuel','Fit hotter spark plugs','Add engine oil to the fuel tank until it runs'],
+  steps:['Stop the engine and keep flames and sparks away.','Drain the separator into an approved container.','Replace the fuel filter.','Remove contaminated fuel from the tank and dispose of it properly.','Prime, check for leaks, then run and recheck the bowl.']},
+ {title:'Rough idle and low power', symptom:'The engine shakes at idle, smells of unburnt fuel and will not reach full speed.',
+  checks:[['Remove and inspect the spark plugs','One plug is black, wet and fouled. The others look normal.','Spark plugs and coils',1],['Check the fuel filter bowl','Clean fuel.','Fuel system'],['Inspect the propeller','No damage.','Propeller'],['Look at the tell-tale','Strong stream.','Water tube and tell-tale'],['Check compression','All cylinders are even and within the manual figure.','Powerhead']],
+  cause:['Fouled spark plug','Blocked water intake','Fuel tank vent closed'], fix:['Fit the correct new plug, gapped to the manual, and find why it fouled','Turn the idle speed right up','Remove the thermostat'],
+  steps:['Remove the lanyard and let the engine cool.','Label the plug leads and remove the fouled plug.','Fit the plug type named in the manual, set to the correct gap.','Thread it in by hand first, then tighten to specification.','If it fouls again, check the carburettor or injector, ignition and oil mix.']},
+ {title:'Dies after a few minutes', symptom:'The engine starts well, runs for a few minutes, loses power and stops. After a rest it starts again.',
+  checks:[['Squeeze the primer bulb right after it stops','The bulb is collapsed and the fuel tank sides are pulled in.','Fuel system',1],['Check the tank vent','The vent screw is closed.','Fuel system',1],['Test for spark with a spark tester','Good spark.','Spark plugs and coils'],['Look at the tell-tale','Strong stream, engine not hot.','Water tube and tell-tale'],['Inspect the propeller','No damage.','Propeller']],
+  cause:['Fuel tank vent closed','Fouled spark plug','Milky gear oil'], fix:['Open the vent, prime the bulb and run again','Drill a hole in the fuel line','Replace the ignition coils'],
+  steps:['Open the tank vent fully.','Squeeze the primer bulb until firm.','Start and run long enough to confirm the fault is gone.','Check the vent is not blocked and make it part of the pre-start check.']},
+ {title:'Starter only clicks', symptom:'On an electric-start engine, turning the key gives one click and the engine does not turn.',
+  checks:[['Inspect the battery terminals','Heavy white-green corrosion and a loose clamp.','Starter motor',1],['Measure battery voltage at rest','12.6 V at the battery posts.','Starter motor'],['Check the gear lever','It is in neutral.','Tiller and throttle'],['Check the fuel filter bowl','Clean fuel.','Fuel system'],['Turn the flywheel by hand with the lanyard removed','It turns freely.','Flywheel']],
+  cause:['Poor connection at a battery terminal','Seized powerhead','Water in the fuel'], fix:['Clean and tighten the terminals and cable ends','Bridge the starter with a screwdriver','Connect a second battery in series for 24 V'],
+  steps:['Switch everything off.','Disconnect negative first, then positive.','Clean the posts and clamps until bright.','Reconnect positive first, then negative, and tighten.','Protect with terminal grease and test the starter.']},
+ {title:'No tell-tale water', symptom:'The engine runs but no water comes from the tell-tale and the overheat alarm sounds.',
+  checks:[['Check the water intake screen','The screen is clear.','Water intake',0],['Clear the tell-tale outlet with soft wire (engine off)','The outlet is clear, still no water when run.','Water tube and tell-tale'],['Remove the gearcase and inspect the impeller','Several impeller vanes are broken off.','Water pump',1],['Check the gear oil','Clean and full.','Gearcase'],['Test for spark with a spark tester','Good spark.','Spark plugs and coils']],
+  cause:['Damaged water pump impeller','Blocked tell-tale outlet only','Fouled spark plug'], fix:['Replace the impeller and seals and recover the broken pieces','Run at full speed to force water through','Disconnect the overheat alarm'],
+  steps:['Stop the engine at once and let it cool.','Remove the gearcase following the manual.','Fit a new impeller, key and gaskets.','Find every broken vane so none blocks the cooling passages.','Refit, run in water and confirm a steady stream.']},
+ {title:'Engine revs but boat barely moves', symptom:'After touching bottom, the engine revs freely when throttle is opened but the boat gains little speed.',
+  checks:[['Mark the hub and shell, run, then compare (engine stopped to inspect)','The marks no longer line up: the hub is slipping.','Propeller',1],['Check gear engagement','Forward engages normally.','Gears and clutch'],['Remove and inspect the spark plugs','All look normal.','Spark plugs and coils'],['Check the fuel filter bowl','Clean fuel.','Fuel system'],['Look at the tell-tale','Strong stream.','Water tube and tell-tale']],
+  cause:['Spun propeller hub','Fouled spark plug','Fuel tank vent closed'], fix:['Replace the hub, or the propeller, and check the shaft','Give it more throttle','Glue the hub while it is on the engine'],
+  steps:['Stop the engine and remove the lanyard.','Shift to neutral and block the propeller with wood.','Remove the nut and propeller.','Check the shaft is straight and free of fishing line.','Fit the new hub or propeller, grease the splines and secure the nut.']},
+ {title:'Milky gear oil', symptom:'At a routine service the gear oil drains out creamy and light coloured.',
+  checks:[['Inspect the drained gear oil','Milky, which means water is mixed in.','Gearcase',1],['Look behind the propeller','Fishing line is wound tight round the shaft and the seal is cut.','Propeller',1],['Check the fuel filter bowl','Clean fuel.','Fuel system'],['Look at the tell-tale','Strong stream.','Water tube and tell-tale'],['Remove and inspect the spark plugs','All look normal.','Spark plugs and coils']],
+  cause:['Water entering past a damaged seal','Too much oil in the fuel','Worn spark plugs'], fix:['Replace the seal, pressure test the gearcase and refill with fresh gear oil','Just top up the oil','Use thicker grease on the propeller'],
+  steps:['Remove the lanyard and the propeller.','Remove the fishing line.','Replace the damaged seals and drain screw washers.','Pressure or vacuum test as the manual describes.','Fill from the bottom hole until oil comes out the top, then fit both screws.']}
+];
+const TEST_SIZE=5;
+let faultTest=null;
+const shuffle=a=>{ a=[...a]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+function faultPanel(){
+  const P=$('panel'); live=null; $('badge').textContent='Fault finding';
+  if(out){ out.highlight(null); out.cover(false); out.labels.visible=true; }
+  const button=(text,fn)=>{ const b=el('button',text); b.onclick=fn; return b; };
+  function menu(){
+    P.innerHTML='';
+    P.append(el('h2','Fault finding'), el('p','Read the symptom, carry out checks, choose the cause, then choose the repair.'),
+      el('p',`<b>Test:</b> ${TEST_SIZE} random faults, 10 marks each. 4 for the cause, 4 for the repair and 2 for finding it in 2 checks or fewer. A wrong choice scores 0 for that part, and naming the cause without evidence halves its marks.`));
+    P.append(button(faultTest&&faultTest.i<TEST_SIZE?'Resume test':'Start graded test',()=>{
+      if(!faultTest||faultTest.i>=TEST_SIZE) faultTest={list:shuffle(FAULTS.map((f,i)=>i)).slice(0,TEST_SIZE), i:0, scores:[], cur:null}; testStep(); }));
+    P.append(el('h3','Practice one fault'));
+    const box=el('div',null,'opts');
+    FAULTS.forEach(f=>box.append(button(f.title,()=>run(f,fresh(f),false,menu))));
+    P.append(box, el('p','Training scenarios only. Follow the engine maker\'s service manual, and remove the lanyard before touching the propeller or ignition parts.','mute'));
+  }
+  const fresh=f=>({done:[], cause:null, fix:null, evidence:false, order:{c:shuffle(f.checks.map((x,i)=>i)), a:shuffle([0,1,2]), b:shuffle([0,1,2])}});
+  const marks=s=>(s.cause===0?(s.evidence?4:2):0)+(s.fix===0?4:0)+(s.cause===0&&s.evidence&&s.done.length<=2?2:0);
+  function testStep(){
+    const t=faultTest;
+    if(t.i>=TEST_SIZE) return result();
+    const f=FAULTS[t.list[t.i]];
+    t.cur=t.cur||fresh(f);
+    run(f,t.cur,true,()=>{ t.scores.push([f.title,marks(t.cur)]); t.i++; t.cur=null; testStep(); });
+  }
+  function run(f,s,graded,next){
+    P.innerHTML='';
+    P.append(el('p',graded?`Test fault ${faultTest.i+1} of ${TEST_SIZE}`:'Practice','mute'), el('h2',f.title), el('p',f.symptom));
+    const redraw=()=>run(f,s,graded,next);
+    const answered=s.fix!==null;
+    P.append(el('h3','1. Checks'));
+    const checks=el('div',null,'opts');
+    s.order.c.forEach(i=>{
+      const [label,finding,partName]=f.checks[i], seen=s.done.includes(i);
+      const b=button(seen?`<b>${label}</b><br>${finding}`:label,()=>{ if(!seen) s.done.push(i); if(out) out.highlight(partName); redraw(); });
+      b.setAttribute('aria-expanded',seen); if(s.cause!==null && !seen) b.disabled=true; checks.append(b);
+    });
+    P.append(checks);
+    const choose=(heading,list,order,key)=>{
+      P.append(el('h3',heading));
+      const box=el('div',null,'opts');
+      order.forEach(i=>{
+        const b=button(list[i],()=>{ if(key==='cause') s.evidence=s.done.some(k=>f.checks[k][3]); s[key]=i; redraw(); });
+        if(s[key]!==null){ b.disabled=true; if(s[key]===i) b.setAttribute('aria-pressed','true'); if(!graded||answered){ if(i===0) b.className='right'; else if(s[key]===i) b.className='wrong'; } }
+        box.append(b);
+      });
+      P.append(box);
+    };
+    choose('2. Cause',f.cause,s.order.a,'cause');
+    if(s.cause!==null) choose('3. Repair',f.fix,s.order.b,'fix');
+    if(!answered) return;
+    if(graded) P.append(el('p',`<b>${marks(s)} / 10</b>${s.cause===0&&!s.evidence?' (no evidence found before naming the cause)':''}`, marks(s)>=8?'ok':'no'));
+    P.append(el('h3','Correct repair'), el('ol',f.steps.map(x=>`<li>${x}</li>`).join('')));
+    P.append(button(graded?(faultTest.i+1<TEST_SIZE?'Next fault':'See result'):'Back to fault list',next));
+  }
+  function result(){
+    P.innerHTML='';
+    const total=faultTest.scores.reduce((a,x)=>a+x[1],0), max=TEST_SIZE*10, pct=Math.round(total/max*100);
+    P.append(el('h2',`Result: ${total} / ${max} (${pct}%)`));
+    const text=['Outboard fault finding',...faultTest.scores.map(x=>`${x[0]}: ${x[1]}/10`),`Total: ${total}/${max}`].join('\n');
+    const pre=el('pre'); pre.textContent=text;
+    const copy=button('Copy result',()=>{ const fail=()=>{ const r=document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); }; navigator.clipboard?navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',fail):fail(); });
+    P.append(pre, copy, button('Back to fault list',()=>{ faultTest=null; menu(); }), el('p','Show or send this to your instructor.','mute'));
+  }
+  if(faultTest&&faultTest.i<TEST_SIZE&&faultTest.cur) testStep(); else menu();
+}
+
 const QUIZ=[
  ['How many crankshaft turns does a 4-stroke need for one power stroke?',['1','2','4'],1,'Four strokes take two full turns.'],
  ['Which is the correct 4-stroke order?',['Intake, compression, power, exhaust','Intake, power, compression, exhaust','Compression, intake, exhaust, power'],0,'Suck, squeeze, bang, blow.'],
@@ -465,17 +605,17 @@ function quizPanel(){
 }
 function go(m){
   mode=m;
-  [['t4','4'],['t2','2'],['tO','O'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
-  if(scene){ eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'; fit(); }
+  [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
+  if(scene){ eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'; fit(); }
   const eng=m==='4'||m==='2';
   $('step').hidden=!eng; $('angleRow').hidden=!eng;
   $('angle').max=m==='2'?359:719; angle%=m==='2'?360:720;
   // the quiz hides the moving model so it cannot be used to read off answers
   document.querySelector('.stage').hidden=m==='Q';
   document.querySelector('main').style.gridTemplateColumns=m==='Q'?'minmax(0,1fr)':'';
-  if(m==='O') outboardPanel(); else if(m==='Q') quizPanel(); else enginePanel(m==='2');
+  if(m==='F') faultPanel(); else if(m==='O') outboardPanel(); else if(m==='Q') quizPanel(); else enginePanel(m==='2');
 }
-$('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go('O'); $('tQ').onclick=()=>go('Q');
+$('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go('O'); $('tQ').onclick=()=>go('Q'); $('tF').onclick=()=>go('F');
 const setPlay=v=>{ playing=v; $('play').textContent=v?'Pause':'Play'; };
 $('play').onclick=()=>setPlay(!playing);
 $('step').onclick=()=>{ setPlay(false); angle=((Math.floor(angle/180)+1)*180+90)%(mode==='2'?360:720); };
@@ -489,7 +629,7 @@ requestAnimationFrame(function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05,(now-prev)/1000)||0; prev=now;
   if(playing){ const d=+$('speed').value*dt; angle=(angle+d)%(mode==='2'?360:720); spin+=d; time+=dt*1.2; }
-  if(mode!=='O' && mode!=='Q'){ $('angle').value=Math.floor(angle); }
+  if(mode==='4' || mode==='2'){ $('angle').value=Math.floor(angle); }
   if(live) live();
   if(!scene || mode==='Q') return;
   if(mode==='4') pose(eng4,angle,false,time);

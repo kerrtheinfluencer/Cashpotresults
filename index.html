@@ -35,6 +35,7 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;
 .meter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#33444b;border-radius:6px;overflow:hidden}
 .meter div{background:#0c1215;color:#7dfcb4;padding:7px 8px;font:700 22px var(--head);font-variant-numeric:tabular-nums}
 .meter small{display:block;color:#9badb5;font:500 11px var(--body)}
+.meter.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .q{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:8px;align-items:center}
 input,select{font:500 16px var(--body);padding:7px 9px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-width:0}
 .row{display:flex;gap:6px;flex-wrap:wrap}
@@ -76,15 +77,12 @@ pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;ove
 <script>
 /* ===== Settings you can edit ===== */
 const BATT_V = 12, BATT_AH = 100, SHORT_PENALTY = 5, PASS_MARK = 55;
+const LOADS = [1,2,3,4,6,8,9,12,18];   // load settings (ohms) the student can choose
 const TASKS = [
- {title:'Series', n:3, s:3, p:1, loads:[6,9,12,18],
-  brief:'Wire all 3 batteries in series, then connect the bank to the output studs.'},
- {title:'Parallel', n:3, s:1, p:3, loads:[1,2,4],
-  brief:'Wire all 3 batteries in parallel, then connect the bank to the output studs.'},
- {title:'Series-parallel', n:4, s:2, p:2, loads:[2,3,4,6],
-  brief:'Make 2 pairs of batteries in series, join the pairs in parallel, then connect the output studs.'},
- {title:'Challenge', n:6, s:2, p:3, loads:[2,4,8],
-  brief:'Use all 6 batteries to make a 24 V bank. Work out the arrangement yourself, then connect the output studs.'}
+ {title:'Series', n:3, s:3, p:1, loads:[6,9,12,18], how:'Connect all 3 batteries in series.'},
+ {title:'Parallel', n:3, s:1, p:3, loads:[1,2,4], how:'Connect all 3 batteries in parallel.'},
+ {title:'Series-parallel', n:4, s:2, p:2, loads:[2,3,4,6], how:'Connect 2 series pairs in parallel.'},
+ {title:'Series-parallel, 6 batteries', n:6, s:2, p:3, loads:[2,4,8], how:'Connect 3 series pairs in parallel.'}
 ];
 
 /* ===== Circuit solver (ideal batteries and cables) ===== */
@@ -146,8 +144,8 @@ function reference(s,p){
 /* ===== App state ===== */
 const $ = id => document.getElementById(id);
 const store = {
-  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test-v2')); }catch(e){ return null; } },
-  set(v){ try{ localStorage.setItem('bbl-test-v2', JSON.stringify(v)); }catch(e){} }
+  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test-v3')); }catch(e){ return null; } },
+  set(v){ try{ localStorage.setItem('bbl-test-v3', JSON.stringify(v)); }catch(e){} }
 };
 let mode='learn', wires=[], count=2, selected=null, locked=false, wasShort=false;
 let practice={n:4}, lesson=0;
@@ -396,8 +394,7 @@ function changed(lastKey){
     }
   }
   wasShort=r.short;
-  const show = mode!=='test' || locked;
-  setLCD(!show?'TEST': r.short?'FAULT': r.volts==null?'--.- V': r.volts.toFixed(1)+' V');
+  setLCD(r.short?'FAULT': r.volts==null?'--.- V': r.volts.toFixed(1)+' V');
   if(liveMeter) liveMeter(r);
   if(mode==='test' && !locked){ test.wires=wires; store.set(test); }
 }
@@ -471,26 +468,18 @@ function practiceView(){
 }
 
 /* ===== Test ===== */
-function questions(i){
-  const t=TASKS[i], R=loadFor(i), V=t.s*BATT_V, I=V/R;
-  return [
-    {q:'Bank voltage (V)', a:V, w:`${t.s} in series × ${BATT_V} V = ${V} V`, pts:4},
-    {q:`Current through the ${R} Ω load (A)`, a:I, w:`${V} V ÷ ${R} Ω = ${fmt(I)} A`, pts:4},
-    {q:'Current through each battery (A)', a:I/t.p, w:`${fmt(I)} A ÷ ${t.p} parallel path(s) = ${fmt(I/t.p)} A`, pts:4}
-  ];
-}
-const isRight=(given,a)=>given!=='' && Math.abs(Number(given)-a)<=Math.max(0.05, a*0.02);
-function grade(i, answers, wiring, shorts){
-  const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V;
-  const good=!r.short && !r.reversed;
+const targetAmps = i => TASKS[i].s*BATT_V/loadFor(i);
+function grade(i, ohms, wiring, shorts){
+  const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V, A=targetAmps(i);
+  const good=!r.short && !r.reversed && r.volts!=null && r.volts>0;
+  const amps=good && ohms>0 && r.ah>0 ? r.volts/ohms : 0;
   const checks=[
-    {label:`Output reads +${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:6, ok:good&&r.volts===V},
-    {label:`Current is shared over ${t.p} parallel path(s)`, pts:4, ok:good&&r.volts===V&&r.ah===t.p*BATT_AH},
-    {label:`All ${t.n} batteries used and balanced`, pts:3, ok:good&&r.used===t.n&&r.balanced}
+    {label:t.how+(good&&r.used<t.n?` (only ${r.used} of ${t.n} used)`:''), pts:10, ok:good&&r.volts===V&&r.ah===t.p*BATT_AH&&r.used===t.n&&r.balanced},
+    {label:`Output ${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:8, ok:good&&r.volts===V},
+    {label:`Load current ${fmt(A)} A (yours: ${fmt(amps)} A)`, pts:7, ok:good&&r.volts===V&&Math.abs(amps-A)<0.01}
   ];
-  questions(i).forEach((q,k)=>checks.push({label:q.q+': '+(answers[k]===''?'no answer':'you wrote '+Number(answers[k])), pts:q.pts, ok:isRight(answers[k],q.a), work:q.w}));
   const raw=checks.reduce((s,c)=>s+(c.ok?c.pts:0),0), penalty=Math.min(raw, Math.min(shorts,2)*SHORT_PENALTY);
-  return {checks, penalty, shorts, score:raw-penalty, wiring};
+  return {checks, penalty, shorts, score:raw-penalty, wiring, ohms};
 }
 const total=()=>test.results.reduce((s,r)=>s+r.score,0);
 const letter=p=>p>=85?'A':p>=70?'B':p>=PASS_MARK?'C':p>=40?'D':'F';
@@ -499,7 +488,7 @@ function testView(){
   const P=$('panel'); P.innerHTML=''; liveMeter=null;
   if(!test.name){
     setLocked(true); setBench(4);
-    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Each task gives 13 marks for wiring and 12 for voltage and current answers. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Meter readings are hidden until you submit, and each task can be submitted once.`));
+    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Wire each job to the target voltage and current: 10 marks for the connection, 8 for voltage and 7 for current. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Use the meter to check your work. Each task can be submitted once.`));
     const name=el('input'); name.id='sname'; name.placeholder='Full name or student ID'; name.setAttribute('aria-label','Full name or student ID');
     const err=el('p','', 'no');
     P.append(name, row(btn('Start test',()=>{ if(name.value.trim().length<2){ err.textContent='Enter your name or ID to start.'; return; }
@@ -510,20 +499,29 @@ function testView(){
   const i=test.i, t=TASKS[i], done=test.results[i];
   setLocked(!!done);
   setBench(t.n, done?done.wiring:test.wires);
-  P.append(el('p',`Task ${i+1} of ${TASKS.length} for <span id="who"></span>`,'mute'), el('h2',t.title), el('p',t.brief));
+  P.append(el('p',`Task ${i+1} of ${TASKS.length} for <span id="who"></span>`,'mute'), el('h2',t.title));
   P.querySelector('#who').textContent=test.name;
+  P.append(el('p',t.how));
+  const goal=el('div',null,'meter two');
+  goal.innerHTML=`<div><small>Target voltage</small>${t.s*BATT_V} V</div><div><small>Target current</small>${fmt(targetAmps(i))} A</div>`;
+  P.append(goal);
   if(done) return feedback(P,i,done);
-  P.append(el('p',`Each battery is ${BATT_V} V. The load on this bank is <b>${loadFor(i)} Ω</b>.`));
-  const inputs=questions(i).map((q,k)=>{
-    const d=el('div',null,'q'), lab=el('label',`${q.q} <span class="mute">[${q.pts}]</span>`), inp=el('input');
-    inp.type='number'; inp.step='any'; inp.inputMode='decimal'; inp.id=`a${i}_${k}`; lab.htmlFor=inp.id; d.append(lab,inp); P.append(d); return inp;
-  });
+  const sel=el('select'); sel.id='load';
+  [0,...LOADS].forEach(v=>{ const o=el('option',v?v+' Ω':'Choose a load'); o.value=v; o.selected=v===(test.ohms||0); sel.append(o); });
+  const q=el('div',null,'q'), lab=el('label','Load setting'); lab.htmlFor='load'; q.append(lab,sel);
+  const meter=el('div',null,'meter two');
+  liveMeter=r=>{
+    const ok=!r.short && r.volts!=null, flows=ok && r.volts>0 && r.ah>0 && +sel.value>0;
+    meter.innerHTML=`<div><small>Meter: volts</small>${ok?r.volts+' V':'--'}</div><div><small>Meter: amps</small>${flows?fmt(r.volts/+sel.value)+' A':'--'}</div>`;
+  };
+  sel.onchange=()=>{ test.ohms=+sel.value; store.set(test); liveMeter(solve(count,wires)); };
+  liveMeter(solve(count,wires));
   const warn=el('p','','mute'); let armed=false;
   const sub=btn('Submit task',()=>{
     if(!armed){ armed=true; sub.textContent='Confirm submit'; warn.textContent='You cannot change this task after confirming.'; return; }
-    test.results[i]=grade(i, inputs.map(x=>x.value.trim()), wires, test.shorts); store.set(test); testView(); $('panel').scrollIntoView({block:'nearest'});
+    test.results[i]=grade(i, +sel.value, wires, test.shorts); store.set(test); testView(); $('panel').scrollIntoView({block:'nearest'});
   },'pri');
-  P.append(row(sub),warn);
+  P.append(q,meter,row(sub),warn);
 }
 function feedback(P,i,res){
   P.append(el('div',`${res.score} / 25`,'score'));
@@ -534,11 +532,11 @@ function feedback(P,i,res){
   });
   if(res.shorts) P.append(el('p',`Short circuits made: ${res.shorts}. Penalty: ${res.penalty} marks.`,'no'));
   const t=TASKS[i];
-  P.append(el('p',`${t.s} batteries per series string and ${t.p} string(s) in parallel gives ${t.s*BATT_V} V with ${t.p} path(s) for the current.`));
+  P.append(el('p',`Answer: ${t.how} Set the load to ${loadFor(i)} Ω, so ${t.s*BATT_V} V ÷ ${loadFor(i)} Ω = ${fmt(targetAmps(i))} A.`));
   P.append(row(
     btn('Show correct wiring',()=>setBench(t.n, reference(t.s,t.p))),
     btn('Show my wiring',()=>setBench(t.n, res.wiring)),
-    btn(i+1<TASKS.length?'Next task':'See final grade',()=>{ test.i++; test.shorts=0; test.wires=[]; store.set(test); testView(); },'pri')
+    btn(i+1<TASKS.length?'Next task':'See final grade',()=>{ test.i++; test.ohms=0; test.shorts=0; test.wires=[]; store.set(test); testView(); },'pri')
   ));
 }
 function report(P){

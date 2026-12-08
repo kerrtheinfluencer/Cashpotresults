@@ -1,1035 +1,588 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Prediction Lab — PancakeSwap BNB/USD Paper Tester</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Battery Bank Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
 <style>
-:root{--bg:#000;--card:#0b0e13;--line:#222833;--txt:#f1f5f9;--dim:#94a3b8;--up:#10b981;--dn:#f43f5e;--amb:#f59e0b;--cy:#38bdf8}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--txt);font:14px/1.45 -apple-system,system-ui,sans-serif;padding:12px;max-width:900px;margin:auto}
-h1{font-size:18px}h2{font-size:14px;margin-bottom:8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
-.lbl{font-size:11px;color:var(--dim);text-transform:uppercase}
-.num{font:700 18px ui-monospace,Menlo,monospace}
-.dim{color:var(--dim);font-size:12px}.up{color:var(--up)}.dn{color:var(--dn)}.amb{color:var(--amb)}.cy{color:var(--cy)}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace}
-td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-button,input{background:#151a22;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px}
-input{width:90px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.mrow{display:grid;grid-template-columns:96px 1fr 48px;gap:6px;align-items:center;font:12px ui-monospace,Menlo,monospace;margin:3px 0}
-.bar{height:8px;background:#151a22;border-radius:4px;position:relative;overflow:hidden}.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--cy)}
-.bar b{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#64748b}
-.big{font:800 30px ui-monospace,Menlo,monospace}.sub{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:560px){.sub{grid-template-columns:1fr}}
+/* Layout: 3D bench left (top on phones), job card right (below on phones) */
+:root{--bg:#e9edee;--panel:#ffffff;--ink:#152127;--mute:#56676f;--line:#cdd6da;--accent:#f2b705;--on:#1b1500;--pos:#c4291c;--good:#13744a;--bad:#b3261e;--bench:#d5dde0;
+--head:'Barlow Condensed','Arial Narrow',sans-serif;--body:'Barlow',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1619;--panel:#182226;--ink:#e8eef0;--mute:#9badb5;--line:#2c3b41;--pos:#ff6b5e;--good:#4fd39a;--bad:#ff7d72;--bench:#1d292e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1619;--panel:#182226;--ink:#e8eef0;--mute:#9badb5;--line:#2c3b41;--pos:#ff6b5e;--good:#4fd39a;--bad:#ff7d72;--bench:#1d292e;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding-block:10px 24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--head);margin:0;line-height:1.15;text-wrap:balance}
+h1{font-size:26px}h2{font-size:22px}h3{font-size:18px;margin-top:6px}
+p{margin:0}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:10px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+button{font:600 14px var(--body);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.pri,button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;align-items:start}
+.stage{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);display:flex;flex-direction:column;gap:8px;min-width:0;z-index:2}
+#view{position:relative;height:min(74vh,640px);background:var(--bench);border:1px solid var(--line);border-radius:8px;overflow:hidden;touch-action:none}
+#view canvas{display:block;cursor:pointer}
+#hint{position:absolute;left:8px;right:8px;top:8px;pointer-events:none;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;opacity:.94}
+#alarm{position:absolute;left:8px;right:8px;bottom:8px;background:#a81f16;color:#fff;border-radius:6px;padding:8px 12px;font-weight:600;font-size:14px}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.mute{color:var(--mute);font-size:13.5px}
+.meter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#33444b;border-radius:6px;overflow:hidden}
+.meter div{background:#0c1215;color:#7dfcb4;padding:7px 8px;font:700 22px var(--head);font-variant-numeric:tabular-nums}
+.meter small{display:block;color:#9badb5;font:500 11px var(--body)}
+.q{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:8px;align-items:center}
+input,select{font:500 16px var(--body);padding:7px 9px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-width:0}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.chk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-bottom:1px solid var(--line);padding-block:4px;font-size:14px}
+.chk b{font-variant-numeric:tabular-nums}
+.ok{color:var(--good)}.no{color:var(--bad)}
+.f{font:600 17px var(--head);background:var(--bg);border-radius:6px;padding:7px 10px}
+.score{font:700 54px/1 var(--head);font-variant-numeric:tabular-nums}
+pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0;user-select:all}
+@media (max-width:820px){main{grid-template-columns:minmax(0,1fr)}#view{height:46vh;height:46svh}}
 </style>
+<style>body{margin:0}[hidden]{display:none!important}</style>
 </head>
 <body>
-<h1>Prediction Lab — BNB/USD</h1>
-<div id="status" class="dim">Connecting…</div>
 
-<div class="card grid">
-  <div><div class="lbl">Binance spot</div><div id="spot" class="num cy">—</div></div>
-  <div><div class="lbl">Chainlink (settles)</div><div id="oracle" class="num">—</div><div id="oracleAge" class="dim"></div></div>
-  <div><div class="lbl">Treasury fee</div><div id="fee" class="num">—</div></div>
-  <div><div class="lbl">5-min volatility</div><div id="vol" class="num">—</div></div>
-</div>
+<header>
+  <h1>Battery Bank Lab</h1>
+  <nav aria-label="Mode">
+    <button id="mLearn" aria-pressed="true">Learn</button>
+    <button id="mPractice" aria-pressed="false">Practice</button>
+    <button id="mTest" aria-pressed="false">Test</button>
+  </nav>
+</header>
+<main>
+  <section class="stage">
+    <div id="view"><div id="hint">Loading the bench…</div><div id="alarm" role="alert" hidden></div></div>
+    <div class="tools">
+      <button id="undo">Undo cable</button>
+      <button id="clear">Remove all cables</button>
+      <button id="reset">Reset camera</button>
+    </div>
+  </section>
+  <section class="panel" id="panel"></section>
+</main>
 
-<div class="card">
-  <h2>Live round <span id="liveEp"></span> — betting closed</h2>
-  <div class="grid">
-    <div><div class="lbl">Lock price</div><div id="lock" class="num amb">—</div></div>
-    <div><div class="lbl">Spread (oracle − lock)</div><div id="spread" class="num">—</div></div>
-    <div><div class="lbl">Closes in</div><div id="liveCd" class="num">—</div></div>
-    <div><div class="lbl">Model P(up)</div><div id="pUp" class="num">—</div></div>
-  </div>
-  <div class="dim">Informational only. You cannot bet on a round after it locks.</div>
-</div>
-
-<div class="card" style="border-color:#38bdf8">
-  <h2>Round calls</h2>
-  <div class="dim">The ending round is called at 1:00. The next round always shows UP or DOWN and updates until lock. Keep this tab open.</div>
-  <div id="c30Cd" class="num cy" style="margin-top:6px">—</div>
-  <div class="sub" style="margin-top:8px">
-    <div><div class="lbl">Next round (still open)</div><div id="c30Next" class="dim">Loading the betting pool…</div></div>
-    <div><div class="lbl">Ending round (bets already closed)</div><div id="c30Live" class="dim">Waiting for the next 1-minute mark.</div></div>
-  </div>
-  <div id="c30Score" class="dim" style="margin-top:8px"></div>
-  <div class="lbl" style="margin-top:10px">Next-round scoreboard, by when you read the call</div>
-  <div id="nxScore" class="scroll dim"></div>
-</div>
-
-<div class="card">
-  <h2>Betting round <span id="nextEp"></span></h2>
-  <div class="grid">
-    <div><div class="lbl">Locks in</div><div id="nextCd" class="num cy">—</div></div>
-    <div><div class="lbl">Pool</div><div id="pool" class="num">—</div></div>
-    <div><div class="lbl">UP payout / break-even</div><div id="bull" class="num up">—</div></div>
-    <div><div class="lbl">DOWN payout / break-even</div><div id="bear" class="num dn">—</div></div>
-  </div>
-  <div class="dim">Payouts include your stake. Pools keep moving until lock, so final payouts will differ.</div>
-</div>
-
-<div class="card">
-  <h2>Outcome Oracle — ensemble Monte Carlo</h2>
-  <div class="dim">Five models simulate the price second by second, including the Chainlink lag, across all CPU cores. Parallel workers: <span id="orcCores">—</span>.</div>
-  <div class="row" style="margin:8px 0"><button id="orcRun">Run (3s)</button><button id="orcMax">Max compute (20s)</button><label class="dim"><input type="checkbox" id="orcAuto" style="width:auto"> auto every 15s</label></div>
-  <div id="orcMeta" class="dim">Press Run once the status says Live.</div>
-  <div class="sub" style="margin-top:8px">
-    <div><div class="lbl">Live round — how it closes</div><div id="orcLive" class="dim">—</div></div>
-    <div><div class="lbl">Betting round — how it ends</div><div id="orcNext" class="dim">—</div></div>
-  </div>
-  <div class="lbl" style="margin-top:10px">Honesty check: how good were its past calls?</div>
-  <div id="orcCal" class="dim">Collecting. It logs one live-round call about 55s before close and one betting-round call about 15s before lock.</div>
-</div>
-
-<div class="card">
-  <h2>Paper trading (no wallet, no real money)</h2>
-  <div class="row">
-    <label>Stake BNB <input id="stake" type="number" inputmode="decimal" min="0.001" step="0.001" value="0.01"></label>
-    <label>Gas BNB per bet <input id="gas" type="number" inputmode="decimal" min="0" step="0.00001" value="0.0001"></label>
-  </div>
-  <div class="dim">Each strategy picks 8–25s before lock and is settled from the contract's own lock and close prices. Keep this tab open and the screen on.</div>
-  <div class="scroll"><table><thead><tr><th>Strategy</th><th>Bets</th><th>Win %</th><th>95% range</th><th>Net BNB</th><th>Verdict</th></tr></thead><tbody id="stats"></tbody></table></div>
-  <div class="row" style="margin-top:8px"><button id="export">Export JSON</button><button id="clear">Clear log</button></div>
-</div>
-
-<div class="card">
-  <h2>On-chain history check</h2>
-  <button id="histBtn">Analyse last 200 rounds</button>
-  <div id="hist" class="dim" style="margin-top:8px"></div>
-</div>
-
-<div class="card">
-  <h2>Device sync</h2>
-  <div class="dim">Pulls data directly from your other devices while their pages are open. Enter the same pairing code on each device once.</div>
-  <div class="row" style="margin:8px 0"><input id="syCode" placeholder="pairing code" autocomplete="off" autocapitalize="off" style="width:210px"><button id="syNew">New code</button><button id="syGo">Connect</button></div>
-  <div class="row"><button id="syPull">Pull from live devices</button><label class="dim"><input type="checkbox" id="syAuto" checked style="width:auto"> auto every 2 min</label><button id="syOff">Disconnect</button></div>
-  <div id="syMsg" class="dim" style="margin-top:6px">Not connected.</div>
-</div>
-
-<div class="card">
-  <h2>History tester — do signals beat a coin flip?</h2>
-  <div class="dim">Rebuilds what was knowable before each past lock, trains on earlier rounds and scores on later ones. Takes a few minutes; keep the screen on.</div>
-  <div class="row" style="margin:8px 0"><select id="htN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="1000">1,000 rounds</option><option value="3000" selected>3,000 rounds</option><option value="6000">6,000 rounds</option></select><select id="htLead" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="60" selected>60s before lock</option><option value="30">30s before lock</option><option value="10">10s before lock</option></select><button id="htRun">Test next-round signals</button><button id="htEnd">Test 1-minute call</button><button id="htStop">Stop</button><button id="htCsv" disabled>Export CSV</button></div>
-  <div class="row" style="margin-bottom:8px"><select id="cwN" style="background:#151a22;color:#f1f5f9;border:1px solid #222833;border-radius:8px;padding:8px"><option value="300">300 rounds</option><option value="1000" selected>1,000 rounds</option></select><button id="cwRun">Test crowd timing</button></div>
-  <div class="dim" style="margin-bottom:6px">Crowd timing rebuilds past betting pools second by second, to show how early the pool can be trusted.</div>
-  <div id="htMsg" class="dim"></div><div id="htOut" class="scroll"></div>
-</div>
-
-<div class="card"><h2>Recent paper rounds</h2><div class="scroll"><table><thead><tr><th>Epoch</th><th>Momentum</th><th>Oracle gap</th><th>High payout</th><th>Result</th></tr></thead><tbody id="log"></tbody></table></div></div>
-
-<script id="core">
-const Core = {
-  cdf(z){const t=1/(1+0.2316419*Math.abs(z));const d=0.3989422804*Math.exp(-z*z/2);
-    const p=d*t*(0.31938153+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return z>0?1-p:p;},
-  // Driftless estimate of P(close > lock), from the settlement feed
-  pUp(price,lock,sigma5m,remSec){if(!(price>0&&lock>0&&sigma5m>0))return null;
-    return Core.cdf(Math.log(price/lock)/(sigma5m*Math.sqrt(Math.max(remSec,5)/300)));},
-  payout(total,side,stake,fee){return side+stake>0?(total+stake)*(1-fee)/(side+stake):0;},
-  outcome(lock,close){return close>lock?'UP':close<lock?'DOWN':'HOUSE';},
-  // Net BNB for one paper bet against the final pools
-  pnl(pick,r,stake,gas,fee){if(r.refund)return -gas;
-    if(pick!==r.result)return -stake-gas;
-    return stake*(Core.payout(r.total,pick==='UP'?r.bull:r.bear,stake,fee)-1)-gas;},
-  wilson(w,n){if(!n)return[0,1];const z=1.96,p=w/n,d=1+z*z/n,c=p+z*z/(2*n),h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n));return[(c-h)/d,(c+h)/d];},
-  // An edge is claimed only if the lower 95% bound of mean return is above zero
-  verdict(returns){const n=returns.length;if(n<200)return `need ${200-n} more`;
-    const m=returns.reduce((a,b)=>a+b,0)/n,v=returns.reduce((a,b)=>a+(b-m)**2,0)/(n-1),se=Math.sqrt(v/n);
-    return m-1.96*se>0?'possible edge':m+1.96*se<0?'losing':'not proven';},
-  aggregate(rows,w){const by={};for(const r of rows){const o=by[r.m]||(by[r.m]={n:0,up:0,tie:0,sample:[]});o.n+=r.n;o.up+=r.up;o.tie+=r.tie;for(const s of r.sample)o.sample.push(s)}
-    const ms=Object.keys(by);let sw=0,p=0,N=0,tie=0;const all=[];
-    for(const m of ms){const o=by[m];o.p=o.n?o.up/o.n:0.5;const wt=(w&&w[m])||1;sw+=wt;p+=wt*o.p;N+=o.n;tie+=o.tie;for(const s of o.sample)all.push(s)}
-    p/=sw||1;const ps=ms.map(m=>by[m].p);
-    return{by,p,N,tie:N?tie/N:0,se:Math.sqrt(p*(1-p)/Math.max(1,N)),lo:Math.min(...ps),hi:Math.max(...ps),all};},
-  quantile(a,q){if(!a.length)return NaN;const s=Float64Array.from(a).sort();return s[Math.min(s.length-1,Math.floor(q*s.length))];},
-  y(res){return res==='UP'?1:res==='DOWN'?0:null;},
-  brier(es,m){let s=0,n=0;for(const e of es){const y=Core.y(e.res),p=m?(e.pm||{})[m]:e.p;if(y===null||p==null)continue;s+=(p-y)**2;n++}return n?{b:s/n,n}:{b:NaN,n:0};},
-  // inverse-Brier weights, only once every model has 30+ settled calls
-  weights(es,models){const w={};for(const m of models){const r=Core.brier(es,m);if(r.n<30)return null;w[m]=1/Math.max(0.05,r.b)}return w;},
-  volStats(rets){const n=rets.length;if(n<30)return null;const mean=rets.reduce((a,b)=>a+b,0)/n,dm=rets.map(r=>r-mean);
-    const sd=Math.sqrt(dm.reduce((a,b)=>a+b*b,0)/(n-1));let ew=dm[0]*dm[0];for(let i=1;i<n;i++)ew=0.94*ew+0.06*dm[i]*dm[i];
-    let c=0,d=0;for(let i=1;i<n;i++){c+=dm[i]*dm[i-1];d+=dm[i-1]*dm[i-1]}
-    const phi=Math.max(-0.15,Math.min(0.15,0.5*(d?c/d:0)));
-    const big=dm.filter(r=>Math.abs(r)>3*sd),cal=dm.filter(r=>Math.abs(r)<=3*sd);
-    const sdc=Math.sqrt(cal.reduce((a,b)=>a+b*b,0)/Math.max(1,cal.length-1));
-    return{dm,sd,sEwma:Math.sqrt(ew),phi,sDiff:sdc,jLam:Math.max(big.length,1)/(n*60),jSd:big.length>1?Math.sqrt(big.reduce((a,b)=>a+b*b,0)/big.length):3*sd};},
-  decodeRound(hex){const h=hex.slice(2);if(h.length<14*64)throw new Error('short round');
-    const w=i=>BigInt('0x'+h.slice(i*64,(i+1)*64)),n=(i,d)=>Number(BigInt.asIntN(256,w(i)))/d;
-    return{epoch:Number(w(0)),lockTs:Number(w(2)),closeTs:Number(w(3)),lock:n(4,1e8),close:n(5,1e8),
-      total:n(8,1e18),bull:n(9,1e18),bear:n(10,1e18),called:w(13)===1n};}
-};
-</script>
-
-<script id="oracle-worker" type="text/plain">
-function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
-onmessage=function(e){
-  var d=e.data,c=d.c,rnd=mulberry(d.seed),spare=null,rows=[];
-  function norm(){if(spare!==null){var s=spare;spare=null;return s}var u=rnd()||1e-12,v=rnd(),r=Math.sqrt(-2*Math.log(u));spare=r*Math.sin(6.283185307179586*v);return r*Math.cos(6.283185307179586*v)}
-  var per=d.budgetMs/(d.tasks.length*d.models.length),rl=c.rets.length;
-  for(var ti=0;ti<d.tasks.length;ti++){var T=d.tasks[ti],N=T.steps;
-    var z=new Float64Array(N+1),zj=new Float64Array(N+1),u=new Float64Array(N+1),X=new Float64Array(N+62);
-    for(var mi=0;mi<d.models.length;mi++){var m=d.models[mi],t0=performance.now(),n=0,up=0,tie=0,sample=[];
-      while(performance.now()-t0<per){
-        for(var b=0;b<200;b++){
-          for(var i=0;i<N;i++){z[i]=norm();zj[i]=norm();u[i]=rnd()}
-          var lag1=rnd()*c.lagMax,lag2=rnd()*c.lagMax;
-          for(var sg=1;sg>=-1;sg-=2){
-            for(var k=0;k<=60;k++)X[k]=-c.r60*(60-k)/60;
-            var rate=0;
-            for(var t=1;t<=N;t++){var j=t-1,st;
-              if(m==='gbm')st=sg*z[j]*c.sGbm;
-              else if(m==='ewma')st=sg*z[j]*c.sEwma;
-              else if(m==='boot'){if(j%60===0)rate=sg*c.rets[(u[j]*rl)|0]/60;st=rate}
-              else if(m==='jump'){st=sg*z[j]*c.sDiff;if(u[j]<c.jLam)st+=sg*zj[j]*c.jSd}
-              else{st=sg*z[j]*c.sGbm+c.phi*(X[60+t-1]-X[t-1])/60}
-              X[60+t]=X[60+t-1]+st}
-            var val=function(idx){if(idx<=0)return c.oracle0;if(idx>N)idx=N;return c.S0*Math.exp(X[60+Math.floor(idx)])};
-            var lockV,closeV;
-            if(T.kind==='live'){lockV=T.lockVal;closeV=val(T.closeT-lag2)}
-            else{lockV=val(T.lockT-lag1);closeV=val(T.lockT+T.horizon-lag2)}
-            n++;
-            if(Math.abs(closeV-lockV)<=1e-9*lockV)tie++;else if(closeV>lockV)up++;
-            if(n%11===0&&sample.length<3000)sample.push(closeV/lockV-1);
-          }
-        }
-      }
-      rows.push({kind:T.kind,m:m,n:n,up:up,tie:tie,sample:sample});
-    }
-  }
-  postMessage({rows:rows});
-};
-</script>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const CONTRACT='0x18B2A687610328590Bc8F2e5fEdDe3b582A49cdA';
-const RPCS=['https://bsc-dataseed.binance.org','https://bsc-rpc.publicnode.com','https://bsc-dataseed1.defibit.io','https://1rpc.io/bnb'];
-const SEL={epoch:'0x76671808',round:'0x8c65c81f',fee:'0xcc32d176',paused:'0x5c975abb',oracle:'0x7dc0d1d0',latest:'0xfeaf968c',buffer:'0xeaba2361'};
-const KEY='pcs_lab_v1',NAMES={mom:'Momentum (60s)',gap:'Oracle gap',pay:'High payout side'};
-const $=id=>document.getElementById(id);
-const MODELS=['gbm','ewma','boot','jump','ar1'],MNAME={gbm:'Random walk',ewma:'Recent vol',boot:'Bootstrap',jump:'Jumps',ar1:'Momentum'};
-const CALKEY='pcs_lab_cal_v1';
-let cal=[];try{cal=JSON.parse(localStorage.getItem(CALKEY))||[]}catch(e){}
-const saveCal=()=>{try{localStorage.setItem(CALKEY,JSON.stringify(cal.slice(-5000)))}catch(e){}};
-const S={gaps:[],vs:null,orc:null,spot:0,spotAt:0,ticks:[],sigma:0,fee:null,buffer:30,oracleAddr:null,oracle:0,oracleTs:0,epoch:0,live:null,next:null,paused:false,okAt:0,skew:0,rpc:0};
-let log=[];try{log=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log.slice(-5000)))}catch(e){}};
+/* ===== Settings you can edit ===== */
+const BATT_V = 12, BATT_AH = 100, DOD = 0.5, SHORT_PENALTY = 5, PASS_MARK = 55;
+const TASKS = [
+ {title:'Series bank', n:3, s:3, p:1, loads:[360,450,600,720],
+  brief:'Wire all 3 batteries in series and connect the bank to the output studs.'},
+ {title:'Parallel bank', n:3, s:1, p:3, loads:[240,360,480,600],
+  brief:'Wire all 3 batteries in parallel and connect the bank to the output studs.'},
+ {title:'Series-parallel bank', n:4, s:2, p:2, loads:[480,600,720,960],
+  brief:'Wire 4 batteries as 2 series strings of 2, with the strings in parallel, and connect the output studs.'},
+ {title:'Design challenge', n:6, s:2, p:3, loads:[600,720,900,1200], design:true,
+  brief:'A boat needs a 24 V, 300 Ah bank. Use all 6 batteries. Work out the arrangement yourself, wire it and connect the output studs.'}
+];
 
-async function call(to,data){
-  for(let i=0;i<RPCS.length;i++){
-    const url=RPCS[(S.rpc+i)%RPCS.length],c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
-    try{
-      const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_call',params:[{to,data},'latest']})});
-      const j=await r.json();
-      if(!r.ok||j.error||!j.result||j.result==='0x')throw new Error('rpc');
-      S.rpc=(S.rpc+i)%RPCS.length;return j.result;
-    }catch(e){}finally{clearTimeout(t)}
+/* ===== Circuit solver (ideal batteries and cables) ===== */
+// Terminals: "0n","0p",... for batteries, "On","Op" for the output studs.
+function solve(n, wires){
+  const par = {};
+  const find = x => { if(!(x in par)) par[x]=x; return par[x]===x ? x : (par[x]=find(par[x])); };
+  for(const [a,b] of wires) par[find(a)] = find(b);
+  const bats = [...Array(n).keys()].map(i=>({neg:find(i+'n'), pos:find(i+'p')}));
+  const adj = {};
+  for(const b of bats){
+    (adj[b.neg]=adj[b.neg]||[]).push([b.pos,1]);
+    (adj[b.pos]=adj[b.pos]||[]).push([b.neg,-1]);
   }
-  throw new Error('All RPC nodes failed');
-}
-const getRound=async ep=>Core.decodeRound(await call(CONTRACT,SEL.round+ep.toString(16).padStart(64,'0')));
-const now=()=>Date.now()/1000+S.skew;
-
-async function init(){
-  S.fee=Number(BigInt(await call(CONTRACT,SEL.fee)))/10000;
-  S.buffer=Number(BigInt(await call(CONTRACT,SEL.buffer)));
-  S.oracleAddr='0x'+(await call(CONTRACT,SEL.oracle)).slice(-40);
-}
-
-// typical Binance-vs-Chainlink offset, learned live (fallback: median-level offset seen in recorded rounds)
-function typicalGap(){if(S.gaps.length<40)return 0.00123;const s=[...S.gaps].sort((a,b)=>a-b);return s[s.length>>1];}
-let polling=false;
-async function poll(){
-  if(polling)return;polling=true;
-  try{
-    if(!S.oracleAddr)await init();
-    const [e,p,cl]=await Promise.all([call(CONTRACT,SEL.epoch),call(CONTRACT,SEL.paused),call(S.oracleAddr,SEL.latest)]);
-    const epoch=Number(BigInt(e));
-    const [live,next]=await Promise.all([getRound(epoch-1),getRound(epoch)]);
-    Object.assign(S,{epoch,live,next,paused:BigInt(p)===1n,okAt:Date.now(),
-      oracle:Number(BigInt('0x'+cl.slice(66,130)))/1e8,oracleTs:Number(BigInt('0x'+cl.slice(194,258)))});
-    if(S.spot&&S.oracle&&Date.now()-S.spotAt<5000){S.gaps.push(S.spot/S.oracle-1);if(S.gaps.length>600)S.gaps.shift();}
-  }catch(err){}finally{polling=false}
-}
-
-async function syncMarket(){
-  try{
-    const t0=Date.now(),j=await(await fetch('https://data-api.binance.vision/api/v3/time')).json();
-    S.skew=(j.serverTime-(t0+Date.now())/2)/1000;
-    const k=await(await fetch('https://data-api.binance.vision/api/v3/klines?symbol=BNBUSDT&interval=5m&limit=49')).json();
-    const r=k.slice(0,-1).map(c=>Math.log(+c[4]/+c[1]));
-    S.sigma=Math.sqrt(r.reduce((a,b)=>a+b*b,0)/r.length);
-  }catch(e){}
-  try{
-    const k=await(await fetch('https://data-api.binance.vision/api/v3/klines?symbol=BNBUSDT&interval=1m&limit=181')).json();
-    const rets=k.slice(0,-1).map(c=>Math.log(+c[4]/+c[1]));
-    S.vs=Core.volStats(rets);
-  }catch(e){}
-}
-
-function connect(){
-  const ws=new WebSocket('wss://data-stream.binance.vision/ws/bnbusdt@aggTrade');
-  let idle;const arm=()=>{clearTimeout(idle);idle=setTimeout(()=>ws.close(),15000)};arm();
-  ws.onmessage=e=>{arm();const p=+JSON.parse(e.data).p,t=Date.now();if(!(p>0))return;
-    S.spot=p;S.spotAt=t;
-    if(!S.ticks.length||t-S.ticks[S.ticks.length-1].t>=500)S.ticks.push({t,p});
-    while(S.ticks.length&&t-S.ticks[0].t>70000)S.ticks.shift();};
-  ws.onclose=()=>{clearTimeout(idle);setTimeout(connect,3000)};
-}
-
-const fresh=()=>Date.now()-S.okAt<8000&&Date.now()-S.spotAt<5000;
-
-function maybeRecord(){
-  const n=S.next;if(!n||!fresh()||S.paused)return;
-  const rem=n.lockTs-now();
-  if(rem>25||rem<8||log.some(x=>x.epoch===n.epoch))return;
-  const old=S.ticks.find(x=>Date.now()-x.t<=60000);
-  if(!old||Date.now()-old.t<50000)return;
-  const sign=d=>d>0?'UP':d<0?'DOWN':null;
-  const stake=Math.max(0.001,+$('stake').value||0.01),gas=Math.max(0,+$('gas').value||0);
-  log.push({epoch:n.epoch,stake,gas,fee:S.fee,picks:{
-    mom:sign(S.spot-old.p),
-    gap:S.gaps.length>=40&&Math.abs(S.spot/S.oracle-1-typicalGap())>=0.0005?sign(S.spot/S.oracle-1-typicalGap()):null,
-    pay:sign(n.bear-n.bull)}});
-  save();render();
-}
-
-let settling=false;
-async function settle(){
-  if(settling)return;settling=true;
-  try{
-    for(const x of log.filter(x=>!x.res&&x.epoch<S.epoch-1).slice(0,5)){
-      const r=await getRound(x.epoch);
-      if(r.called)x.res={result:Core.outcome(r.lock,r.close),total:r.total,bull:r.bull,bear:r.bear};
-      else if(now()>r.closeTs+S.buffer)x.res={result:'REFUND',refund:true};
-    }
-    save();render();
-  }catch(e){}finally{settling=false}
-}
-
-function render(){
-  $('stats').innerHTML=Object.entries(NAMES).map(([k,name])=>{
-    const d=log.filter(x=>x.res&&!x.res.refund&&x.picks[k]),w=d.filter(x=>x.picks[k]===x.res.result).length;
-    const all=log.filter(x=>x.res&&x.picks[k]);
-    const net=all.reduce((a,x)=>a+Core.pnl(x.picks[k],x.res,x.stake,x.gas,x.fee),0);
-    const rets=all.map(x=>Core.pnl(x.picks[k],x.res,x.stake,x.gas,x.fee)/x.stake);
-    const [lo,hi]=Core.wilson(w,d.length);
-    return `<tr><td>${name}</td><td>${d.length}</td><td>${d.length?(100*w/d.length).toFixed(1):'—'}</td><td>${d.length?(lo*100).toFixed(0)+'–'+(hi*100).toFixed(0)+'%':'—'}</td><td class="${net>0?'up':net<0?'dn':''}">${net.toFixed(4)}</td><td>${Core.verdict(rets)}</td></tr>`;
-  }).join('');
-  $('log').innerHTML=log.slice(-15).reverse().map(x=>`<tr><td>${Number(x.epoch)}</td>${Object.keys(NAMES).map(k=>{
-    const p=x.picks[k];return `<td class="${x.res&&p?(x.res.refund?'amb':p===x.res.result?'up':'dn'):''}">${p||'skip'}</td>`}).join('')}<td>${x.res?x.res.result:'pending'}</td></tr>`).join('');
-}
-
-const cd=s=>s<=0?'waiting…':`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
-function tick(){
-  const {live:l,next:n}=S;
-  $('status').textContent=S.paused?'⚠ Market is PAUSED':fresh()?`Live • on-chain + Binance`:'⚠ Data stale or connecting. No paper bets are recorded.';
-  $('status').className=fresh()&&!S.paused?'dim up':'dim amb';
-  $('spot').textContent=S.spot?'$'+S.spot.toFixed(2):'—';
-  $('oracle').textContent=S.oracle?'$'+S.oracle.toFixed(2):'—';
-  $('oracleAge').textContent=S.oracleTs?`${Math.max(0,Math.round(now()-S.oracleTs))}s old`:'';
-  $('fee').textContent=S.fee===null?'—':(S.fee*100).toFixed(1)+'%';
-  $('vol').textContent=S.sigma?(S.sigma*100).toFixed(3)+'%':'—';
-  if(!l||!n)return;
-  const rem=l.closeTs-now(),d=S.oracle-l.lock,p=Core.pUp(S.oracle,l.lock,S.sigma,rem);
-  $('liveEp').textContent='#'+l.epoch;$('nextEp').textContent='#'+n.epoch;
-  $('lock').textContent='$'+l.lock.toFixed(2);
-  $('spread').textContent=(d>=0?'+':'−')+'$'+Math.abs(d).toFixed(2);$('spread').className='num '+(d>0?'up':d<0?'dn':'');
-  $('liveCd').textContent=cd(rem);$('nextCd').textContent=cd(n.lockTs-now());
-  $('pUp').textContent=p===null?'—':(p*100).toFixed(0)+'%';
-  $('pool').textContent=n.total.toFixed(3)+' BNB';
-  const s=Math.max(0.001,+$('stake').value||0.01);
-  for(const [id,side] of [['bull',n.bull],['bear',n.bear]]){
-    const m=Core.payout(n.total,side,s,S.fee);$(id).textContent=m?`${m.toFixed(2)}x / ${(100/m).toFixed(1)}%`:'—';
-  }
-}
-
-$('histBtn').onclick=async()=>{
-  const b=$('histBtn'),out=$('hist');if(!S.epoch){out.textContent='Not connected yet.';return}
-  b.disabled=true;const rs=[],end=S.epoch-2;
-  try{
-    for(let i=0;i<200;i+=10){
-      out.textContent=`Loading ${i}/200…`;
-      rs.push(...await Promise.all([...Array(10)].map((_,j)=>getRound(end-i-j))));
-    }
-    const ok=rs.filter(r=>r.called&&r.total>0),n=ok.length;
-    const up=ok.filter(r=>r.close>r.lock).length,house=ok.filter(r=>r.close===r.lock).length;
-    let wins=0,net=0;
-    for(const r of ok){const side=r.bull<r.bear?'UP':'DOWN',res={result:Core.outcome(r.lock,r.close),total:r.total,bull:r.bull,bear:r.bear};
-      if(side===res.result)wins++;net+=Core.pnl(side,res,0.01,0.0001,S.fee);}
-    out.textContent=`${n} settled rounds: UP ${(100*up/n).toFixed(1)}%, house wins ${house}. Smaller-pool side won ${(100*wins/n).toFixed(1)}%; flat 0.01 BNB on it nets ${net.toFixed(4)} BNB. This uses final pools, which you cannot know before lock, and 200 rounds is a small sample.`;
-  }catch(e){out.textContent='History load failed (RPC limit). Try again shortly.'}
-  b.disabled=false;
-};
-$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)],{type:'application/json'}));a.download='prediction-lab.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
-$('clear').onclick=()=>{if(confirm('Delete the paper log?')){log=[];save();render()}};
-
-
-// ---------- Outcome Oracle
-let pool=null,orcBusy=false;const pendingCal=new Set();
-function getPool(){if(pool)return pool;
-  const url=URL.createObjectURL(new Blob([$('oracle-worker').textContent],{type:'text/javascript'}));
-  pool={url,n:Math.max(2,Math.min(8,navigator.hardwareConcurrency||4))};$('orcCores').textContent=pool.n;return pool;}
-function runWorkers(job){const {url,n}=getPool();
-  return Promise.all(Array.from({length:n},(_,i)=>new Promise((res,rej)=>{
-    const w=new Worker(url),t=setTimeout(()=>{w.terminate();rej(new Error('timeout'))},job.budgetMs+10000);
-    w.onmessage=e=>{clearTimeout(t);w.terminate();res(e.data.rows)};
-    w.onerror=()=>{clearTimeout(t);w.terminate();rej(new Error('worker'))};
-    w.postMessage(Object.assign({},job,{seed:(Date.now()+i*7919)>>>0}));
-  }))).then(a=>a.flat());}
-function weightsFor(kind){return Core.weights(cal.filter(e=>e.kind===kind&&e.res),MODELS);}
-async function runOracle(budgetMs,kinds){
-  if(!fresh()||S.paused||!S.vs||!S.live||!S.next)throw new Error('Waiting for live data');
-  const r60raw=(()=>{const o=S.ticks.find(x=>Date.now()-x.t<=62000&&Date.now()-x.t>=40000);
-    return o?Math.log(S.spot/o.p)*60000/(Date.now()-o.t):0})();
-  const v=S.vs,c={S0:S.spot/(1+typicalGap()),oracle0:S.oracle,r60:r60raw,sGbm:v.sd/Math.sqrt(60),sEwma:v.sEwma/Math.sqrt(60),
-    sDiff:v.sDiff/Math.sqrt(60),jLam:v.jLam,jSd:v.jSd,phi:v.phi,rets:v.dm,lagMax:20};
-  const tasks=[],l=S.live,n=S.next,t=now(),snap={};
-  if(kinds.includes('live')){const rem=l.closeTs-t;if(rem>1&&l.lock>0){tasks.push({kind:'live',steps:Math.ceil(rem)+1,closeT:rem,lockVal:l.lock});snap.live={rem,epoch:l.epoch,lock:l.lock}}}
-  if(kinds.includes('next')){const lt=n.lockTs-t,hz=(n.closeTs-n.lockTs)||300;if(lt>1){tasks.push({kind:'next',steps:Math.ceil(lt+hz)+1,lockT:lt,horizon:hz});snap.next={lockIn:lt,epoch:n.epoch,bull:n.bull,bear:n.bear,total:n.total}}}
-  if(!tasks.length)throw new Error('No open round to simulate');
-  const rows=await runWorkers({budgetMs,models:MODELS,tasks,c});
-  const out={at:Date.now(),budgetMs,spot:S.spot};
-  for(const T of tasks){const a=Core.aggregate(rows.filter(r=>r.kind===T.kind),weightsFor(T.kind));
-    out[T.kind]=Object.assign(a,snap[T.kind],{weighted:!!weightsFor(T.kind)});}
-  return out;
-}
-async function manual(ms){
-  if(orcBusy){$('orcMeta').textContent='Finishing another run…';setTimeout(()=>manual(ms),700);return}
-  orcBusy=true;$('orcRun').disabled=$('orcMax').disabled=true;
-  const t0=Date.now(),iv=setInterval(()=>{$('orcMeta').textContent=`Simulating… ${Math.max(0,Math.ceil((ms-(Date.now()-t0))/1000))}s`},250);
-  try{S.orc=await runOracle(ms,['live','next'])}catch(e){$('orcMeta').textContent='Could not run: '+e.message}
-  clearInterval(iv);orcBusy=false;$('orcRun').disabled=$('orcMax').disabled=false;renderOracle();
-}
-const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
-function MODELS_HTML(a){return MODELS.map(m=>{const o=a.by[m];if(!o)return'';return `<div class="mrow"><span>${MNAME[m]}</span><div class="bar"><i style="width:${o.p*100}%"></i><b></b></div><span>${pc(o.p,1)}</span></div>`}).join('')}
-function renderOracle(){
-  const o=S.orc;if(!o)return;
-  const age=Math.round((Date.now()-o.at)/1000);
-  const paths=((o.live&&o.live.N)||0)+((o.next&&o.next.N)||0);
-  $('orcMeta').textContent=`${paths.toLocaleString()} simulated paths • ${(o.budgetMs/1000).toFixed(0)}s budget • computed ${age}s ago${age>30?' (stale: run again)':''}`;
-  const col=p=>p>0.5?'up':'dn';
-  const L=o.live,N=o.next;
-  if(L){const rem=Math.max(0,L.rem-age),q=x=>'$'+(L.lock*(1+Core.quantile(L.all,x))).toFixed(2);
-    $('orcLive').innerHTML=`<div class="big ${col(L.p)}">${L.p>=0.5?'UP':'DOWN'} ${pc(Math.max(L.p,1-L.p),0)}</div>
-      <div>P(close above lock ${L.lock.toFixed(2)}): <b>${pc(L.p)}</b> ±${pc(1.96*L.se)}</div>
-      <div>Model range: ${pc(L.lo,0)}–${pc(L.hi,0)}  • ${L.weighted?'weighted by track record':'equal weights'}</div>
-      <div>Close price 5/50/95%: ${q(0.05)} / ${q(0.5)} / ${q(0.95)}</div>${MODELS_HTML(L)}
-      <div>Epoch #${L.epoch} • closes in ~${Math.floor(rem)}s. You can't bet on it any more.</div>`;}
-  else $('orcLive').textContent='No live round to simulate.';
-  if(N){const q=x=>(Core.quantile(N.all,x)*100).toFixed(2)+'%',s=Math.max(0.001,+$('stake').value||0.01);
-    const pu=Core.payout(N.total,N.bull,s,S.fee),pd=Core.payout(N.total,N.bear,s,S.fee);
-    const thr=Math.max(0.02,2*N.se,N.hi-N.lo),edge=Math.abs(N.p-0.5)>=thr;
-    const evU=N.p*pu-1,evD=(1-N.p-N.tie)*pd-1;
-    $('orcNext').innerHTML=`<div class="big ${edge?col(N.p):'amb'}">${edge?(N.p>0.5?'LEAN UP':'LEAN DOWN'):'COIN FLIP'} ${pc(N.p,1)}</div>
-      <div>${edge?'Signal exceeds the model noise, but treat it as weak and unproven.':'Difference from 50% is within model noise: no detectable edge.'}</div>
-      <div>Model range: ${pc(N.lo,0)}–${pc(N.hi,0)} • 5-min move 5/50/95%: ${q(0.05)} / ${q(0.5)} / ${q(0.95)}</div>${MODELS_HTML(N)}
-      <div>EV at current pools (before gas): UP <span class="${evU>0?'up':'dn'}">${(evU*100).toFixed(1)}%</span> • DOWN <span class="${evD>0?'up':'dn'}">${(evD*100).toFixed(1)}%</span></div>
-      <div>Pools change until lock, so these EVs can flip. Epoch #${N.epoch}, locks in ~${Math.max(0,Math.floor(N.lockIn-age))}s.</div>`;}
-  else $('orcNext').textContent='No open betting round.';
-}
-function renderCal(){
-  const f=k=>{const es=cal.filter(e=>e.kind===k&&e.res&&Core.y(e.res)!==null),r=Core.brier(es);
-    if(r.n<1)return `${k==='live'?'Live round':'Betting round'}: 0 scored calls yet`;
-    const hit=es.filter(e=>(e.p>0.5?'UP':'DOWN')===e.res).length,skill=1-r.b/0.25;
-    return `${k==='live'?'Live round':'Betting round'}: ${r.n} calls • right ${pc(hit/r.n,0)} • skill vs coin flip <span class="${skill>0?'up':'dn'}">${(skill*100).toFixed(0)}%</span>${r.n<100?' (too few to trust)':''}`;};
-  $('orcCal').innerHTML=f('live')+'<br>'+f('next')+'<br><span>Skill above 0% means better than guessing 50/50. Expect the live round to score well because the price is already moving. Expect the betting round near 0%, because that outcome is close to random.</span>';
-}
-async function maybeCal(){
-  if(orcBusy||!fresh()||S.paused||!S.live||!S.next||!S.vs)return;
-  const t=now(),jobs=[];
-  const rl=S.live.closeTs-t,rn=S.next.lockTs-t;
-  if(rl<=70&&rl>=40&&!pendingCal.has('live'+S.live.epoch)&&!cal.some(e=>e.kind==='live'&&e.epoch===S.live.epoch))jobs.push('live');
-  if(rn<=25&&rn>=8&&!pendingCal.has('next'+S.next.epoch)&&!cal.some(e=>e.kind==='next'&&e.epoch===S.next.epoch))jobs.push('next');
-  if(!jobs.length)return;
-  const keys=jobs.map(k=>k+(k==='live'?S.live.epoch:S.next.epoch));keys.forEach(k=>pendingCal.add(k));orcBusy=true;
-  try{const o=await runOracle(1500,jobs);
-    for(const k of jobs){const a=o[k];if(!a)continue;const pm={};for(const m of MODELS)pm[m]=a.by[m]?a.by[m].p:null;
-      cal.push({kind:k,epoch:a.epoch,p:a.p,pm});}
-    saveCal();
-  }catch(e){}finally{orcBusy=false;keys.forEach(k=>pendingCal.delete(k));renderOracle();renderCal()}
-}
-async function settleCal(){
-  for(const e of cal.filter(x=>!x.res&&x.epoch<S.epoch-1).slice(0,5)){
-    try{const r=await getRound(e.epoch);
-      if(r.called)e.res=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)e.res='REFUND';}catch(err){}
-  }
-  saveCal();renderCal();
-}
-$('orcRun').onclick=()=>manual(3000);$('orcMax').onclick=()=>manual(20000);
-let autoT=0;setInterval(()=>{if($('orcAuto').checked&&Date.now()-autoT>15000&&!orcBusy){autoT=Date.now();manual(2000)}},1000);
-setInterval(settleCal,12000);setInterval(maybeCal,1000);setInterval(renderOracle,2000);
-renderCal();
-
-render();connect();syncMarket();poll();
-setInterval(()=>{tick();maybeRecord()},500);
-setInterval(poll,3000);setInterval(settle,10000);setInterval(syncMarket,60000);
-</script>
-<script id="history">
-const HT={F:{ret60:'BNB move 60s',ret10:'BNB move 10s',flow60:'Order flow 60s',flow10:'Order flow 10s',btc60:'BTC move 60s',basis:'Futures premium',gap:'Spot vs Chainlink',all:'All combined'},stop:false,rows:[]};
-HT.fit=function(X,y){const k=X[0].length,w=new Array(k+1).fill(0),n=X.length;
-  for(let it=0;it<150;it++){const g=new Array(k+1).fill(0);
-    for(let i=0;i<n;i++){let z=w[k];for(let j=0;j<k;j++)z+=w[j]*X[i][j];const e=1/(1+Math.exp(-z))-y[i];for(let j=0;j<k;j++)g[j]+=e*X[i][j];g[k]+=e}
-    for(let j=0;j<=k;j++)w[j]-=0.5*(g[j]/n+(j<k?0.02*w[j]:0));}
-  return w;};
-// train only on earlier rounds, score the next block, repeat
-HT.walk=function(rows,feats,minTrain,block,fee){
-  const d=[];let hit=0,bm=0,bb=0,ret=0;
-  for(let s=minTrain;s<rows.length;s+=block){
-    const tr=rows.slice(0,s),te=rows.slice(s,s+block);
-    const st=feats.map(f=>{const v=tr.map(r=>r[f]).filter(Number.isFinite),m=v.reduce((a,b)=>a+b,0)/(v.length||1);
-      return[m,Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/(v.length||1))||1]});
-    const x=r=>feats.map((f,j)=>Number.isFinite(r[f])?Math.max(-5,Math.min(5,(r[f]-st[j][0])/st[j][1])):0);
-    const w=HT.fit(tr.map(x),tr.map(r=>r.up)),base=tr.reduce((a,r)=>a+r.up,0)/tr.length;
-    for(const r of te){const v=x(r);let z=w[feats.length];v.forEach((q,j)=>z+=w[j]*q);const p=1/(1+Math.exp(-z)),a=(p-r.up)**2,b=(base-r.up)**2;
-      bm+=a;bb+=b;d.push(b-a);const pick=p>0.5?1:0;if(pick===r.up)hit++;
-      ret+=Core.pnl(pick?'UP':'DOWN',{result:r.up?'UP':'DOWN',total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,fee)/0.01;}
-  }
-  const n=d.length;if(n<2)return null;
-  const m=d.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(d.reduce((a,b)=>a+(b-m)**2,0)/(n-1));
-  return{n,acc:hit/n,skill:1-bm/bb,z:sd?m/(sd/Math.sqrt(n)):0,ret:ret/n};
-};
-// candles must all have closed before the decision time
-HT.features=function(bnb,btc,dec){
-  const ok=k=>k.filter(c=>c[0]<=(dec-1)*1000&&c[0]>=(dec-61)*1000),a=ok(bnb),b=ok(btc);
-  if(a.length<55||b.length<55)return null;
-  const mv=(k,n)=>Math.log(+k[k.length-1][4]/+k[Math.max(0,k.length-1-n)][4]);
-  const fl=n=>{let v=0,t=0;for(const c of a.slice(-n)){v+=+c[5];t+=+c[9]}return v?(2*t-v)/v:0};
-  return{ret60:mv(a,60),ret10:mv(a,10),flow60:fl(60),flow10:fl(10),btc60:mv(b,60),spot:+a[a.length-1][4]};
-};
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function rpcBatch(reqs){
-  for(let attempt=0;attempt<8;attempt++){
-    const url=RPCS[attempt%RPCS.length],c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
-    try{const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(reqs.map((q,i)=>({jsonrpc:'2.0',id:i,method:'eth_call',params:[{to:q[0],data:q[1]},'latest']})))});
-      const j=await r.json();if(!Array.isArray(j))throw new Error('no batch');
-      const out=new Array(reqs.length).fill(null);for(const x of j)if(x.result&&x.result!=='0x')out[x.id]=x.result;
-      if(out.filter(Boolean).length<reqs.length*0.9)throw new Error('partial');
-      return out;
-    }catch(e){await sleep(500*(attempt+1))}finally{clearTimeout(t)}
-  }
-  throw new Error('Blockchain nodes are refusing requests. Wait a few minutes and retry.');
-}
-let nextSlot=0;
-async function klines(base,q){
-  for(let attempt=0;attempt<5;attempt++){
-    nextSlot=Math.max(Date.now(),nextSlot+30);await sleep(nextSlot-Date.now()); // about 33 requests/s
-    try{const r=await fetch(base+q,{signal:AbortSignal.timeout(10000)});
-      if(r.status===429||r.status===418){$('htMsg').textContent='Binance asked us to slow down. Pausing 60s…';await sleep(60000);continue}
-      if(!r.ok)throw new Error(r.status);return await r.json();}catch(e){await sleep(1000*(attempt+1))}
-  }
-  return null;
-}
-const SPOTK='https://data-api.binance.vision/api/v3/klines',FUTK='https://fapi.binance.com/fapi/v1/klines';
-async function minuteCloses(base,from,to,limit,stop=()=>HT.stop){
-  const m=new Map();
-  for(let t=from;t<to;t+=limit*60){if(stop())break;
-    const k=await klines(base,`?symbol=BNBUSDT&interval=1m&limit=${limit}&startTime=${t*1000}`);if(!k)return m;
-    for(const c of k)m.set(c[0]/1000,+c[4]);}
-  return m;
-}
-async function runHistory(count){
-  const msg=t=>$('htMsg').textContent=t;
-  if(!S.epoch||!S.oracleAddr||S.fee===null)throw new Error('Wait until the status says Live.');
-  const rounds=[],end=S.epoch-2;
-  for(let i=0;i<count&&!HT.stop;i+=40){
-    msg(`1/4 Reading rounds from the contract… ${i}/${count}`);
-    const eps=[...Array(Math.min(40,count-i))].map((_,j)=>end-i-j);
-    const res=await rpcBatch(eps.map(e=>[CONTRACT,SEL.round+e.toString(16).padStart(64,'0')]));
-    for(const hx of res){if(!hx)continue;const r=Core.decodeRound(hx);
-      if(r.called&&r.total>0&&r.close!==r.lock){r.oid=BigInt('0x'+hx.slice(2+6*64,2+7*64));rounds.push(r)}}
-  }
-  rounds.sort((a,b)=>a.epoch-b.epoch);
-  if(!rounds.length)return[];
-  msg('2/4 Loading futures candles…');
-  const from=Math.floor(rounds[0].lockTs/60)*60-180,to=rounds[rounds.length-1].lockTs;
-  const fut=await minuteCloses(FUTK,from,to,1500),spotm=fut.size?await minuteCloses(SPOTK,from,to,1000):new Map();
-  const rows=[];let done=0,idx=0;
-  async function worker(){
-    while(idx<rounds.length&&!HT.stop){const r=rounds[idx++],dec=r.lockTs-(+$('htLead').value),q=s=>`?symbol=${s}&interval=1s&limit=61&startTime=${(dec-61)*1000}`;
-      const [a,b]=await Promise.all([klines(SPOTK,q('BNBUSDT')),klines(SPOTK,q('BTCUSDT'))]);
-      const f=a&&b&&HT.features(a,b,dec);
-      if(f){const mt=Math.floor(dec/60)*60-60; // last fully closed minute
-        f.basis=fut.has(mt)&&spotm.has(mt)?fut.get(mt)/spotm.get(mt)-1:NaN;
-        rows.push(Object.assign(f,{epoch:r.epoch,dec,oid:r.oid,gap:NaN,up:r.close>r.lock?1:0,total:r.total,bull:r.bull,bear:r.bear}))}
-      if(++done%25===0)msg(`3/4 Loading second-by-second prices… ${done}/${rounds.length}`);}
-  }
-  await Promise.all([...Array(8)].map(worker));
-  rows.sort((a,b)=>a.epoch-b.epoch);
-  // Chainlink answer that was already published at decision time
-  try{for(let i=0;i<rows.length&&!HT.stop;i+=8){
-    msg(`4/4 Reading past Chainlink updates… ${i}/${rows.length}`);
-    const part=rows.slice(i,i+8),reqs=[];
-    for(const r of part)for(let k=0;k<6;k++)reqs.push([S.oracleAddr,'0x9a6fc8f5'+(r.oid-BigInt(k)).toString(16).padStart(64,'0')]);
-    const res=await rpcBatch(reqs);
-    part.forEach((r,n)=>{for(let k=0;k<6;k++){const hx=res[n*6+k];if(!hx)continue;
-      const at=Number(BigInt('0x'+hx.slice(2+3*64,2+4*64)));
-      if(at>0&&at<=r.dec-3){r.gap=r.spot/(Number(BigInt('0x'+hx.slice(66,130)))/1e8)-1;break}}});
-  }}catch(e){rows.forEach(r=>r.gap=NaN)}
-  return rows;
-}
-async function report(rows){
-  if(rows.length<800){$('htOut').textContent=`Only ${rows.length} usable rounds. At least 800 are needed.`;return}
-  const minTrain=Math.max(500,Math.floor(rows.length*0.3)),out=[];
-  for(const f of Object.keys(HT.F)){
-    const feats=f==='all'?Object.keys(HT.F).filter(x=>x!=='all'):[f];
-    const have=f==='all'?1:rows.filter(r=>Number.isFinite(r[f])).length/rows.length;
-    $('htMsg').textContent=`Testing ${HT.F[f]}…`;await sleep(30);
-    out.push([f,have<0.8?null:HT.walk(rows,feats,minTrain,250,S.fee)]);
-  }
-  $('htOut').innerHTML='<table><tr><th>Signal</th><th>Rounds</th><th>Right</th><th>Skill</th><th>z</th><th>Return/bet</th><th>Verdict</th></tr>'+out.map(([f,r])=>r?
-    `<tr><td>${HT.F[f]}</td><td>${r.n}</td><td>${(r.acc*100).toFixed(1)}%</td><td>${(r.skill*100).toFixed(2)}%</td><td>${r.z.toFixed(2)}</td><td class="${r.ret>0?'up':'dn'}">${(r.ret*100).toFixed(1)}%</td><td>${r.z>2.7?(r.ret>0?'worth watching':'predicts, loses'):'not proven'}</td></tr>`:
-    `<tr><td>${HT.F[f]}</td><td colspan="6">data unavailable</td></tr>`).join('')+'</table><div class="dim">Return/bet uses each round\'s real final payout, the fee, and 0.0001 BNB gas on a 0.01 BNB bet. It assumes you bet every test round and ignores failed or late transactions. "Worth watching" needs z above 2.7; confirm it on new rounds before trusting it.</div>';
-  $('htMsg').textContent=`Done: ${rows.length} rounds, epochs ${rows[0].epoch}–${rows[rows.length-1].epoch}.`;
-}
-// ---------- backtest of the 1-minute call on the ending round
-async function runEnding(count){
-  const msg=t=>$('htMsg').textContent=t;
-  if(!S.epoch||!S.oracleAddr)throw new Error('Wait until the status says Live.');
-  const rounds=[],end=S.epoch-2,total=count+100;
-  for(let i=0;i<total&&!HT.stop;i+=40){
-    msg(`1/3 Reading rounds… ${i}/${total}`);
-    const res=await rpcBatch([...Array(Math.min(40,total-i))].map((_,j)=>[CONTRACT,SEL.round+(end-i-j).toString(16).padStart(64,'0')]));
-    for(const hx of res){if(!hx)continue;const r=Core.decodeRound(hx);
-      if(r.called&&r.lock>0){r.coid=BigInt('0x'+hx.slice(2+7*64,2+8*64));rounds.push(r)}}
-  }
-  rounds.sort((a,b)=>a.epoch-b.epoch);
-  let done=0,idx=0;
-  async function worker(){
-    while(idx<rounds.length&&!HT.stop){const r=rounds[idx++],dec=r.closeTs-60;
-      const k=await klines(SPOTK,`?symbol=BNBUSDT&interval=1s&limit=5&startTime=${(dec-5)*1000}`);
-      const ok=(k||[]).filter(c=>c[0]<=(dec-1)*1000&&c[0]>=(dec-5)*1000);if(ok.length)r.spot=+ok[ok.length-1][4];
-      if(++done%25===0)msg(`2/3 Loading prices 60s before close… ${done}/${rounds.length}`);}
-  }
-  await Promise.all([...Array(8)].map(worker));
-  const have=rounds.filter(r=>r.spot);
-  for(let i=0;i<have.length&&!HT.stop;i+=6){
-    msg(`3/3 Reading past Chainlink updates… ${i}/${have.length}`);
-    const part=have.slice(i,i+6),reqs=[];
-    for(const r of part)for(let k=0;k<8;k++)reqs.push([S.oracleAddr,'0x9a6fc8f5'+(r.coid-BigInt(k)).toString(16).padStart(64,'0')]);
-    const res=await rpcBatch(reqs);
-    part.forEach((r,n)=>{for(let k=0;k<8;k++){const hx=res[n*8+k];if(!hx)continue;
-      const at=Number(BigInt('0x'+hx.slice(2+3*64,2+4*64)));
-      if(at>0&&at<=r.closeTs-63){r.oracle=Number(BigInt('0x'+hx.slice(66,130)))/1e8;break}}});
-  }
-  return HT.endRows(rounds);
-}
-// offset and volatility come only from what had already happened at each decision
-HT.endRows=function(rounds){
-  const rows=[],gaps=[],moves=[];
-  for(const r of rounds){
-    if(r.spot&&r.oracle){
-      gaps.push(r.spot/r.oracle-1);if(gaps.length>100)gaps.shift();
-      if(gaps.length>=40&&moves.length>=40&&r.close!==r.lock){
-        const s=[...gaps].sort((a,b)=>a-b),gap=s[s.length>>1],sig=Math.sqrt(moves.reduce((a,b)=>a+b*b,0)/moves.length)||0.0006;
-        const f=Learner.end(r.oracle,r.spot,gap,r.lock,sig,60);
-        rows.push({epoch:r.epoch,liveRes:r.close>r.lock?'UP':'DOWN',x:f.x,p:f.p,oracleSide:r.oracle>r.lock?'UP':r.oracle<r.lock?'DOWN':'',
-          lock:r.lock,oracle:r.oracle,spot:r.spot,offset:gap,vol5m:sig,zChainlink:f.x[2],zBinance:f.x[3]});
+  const lvl = {}, comp = {}; let short = false;
+  Object.keys(adj).forEach((start,c)=>{
+    if(start in lvl) return;
+    lvl[start]=0; comp[start]=c; const st=[start];
+    while(st.length){
+      const u=st.pop();
+      for(const [v,d] of adj[u]){
+        if(!(v in lvl)){ lvl[v]=lvl[u]+d; comp[v]=c; st.push(v); }
+        else if(lvl[v]!==lvl[u]+d) short = true;
       }
     }
-    // this round's move is only known after its decision, so add it afterwards
-    if(r.close>0){moves.push(Math.log(r.close/r.lock));if(moves.length>48)moves.shift();}
+  });
+  const res = {short, volts:null, ah:0, used:0, balanced:false, reversed:false};
+  if(short) return res;
+  let N = find('On'), P = find('Op');
+  if(!(N in lvl) || !(P in lvl) || comp[N]!==comp[P]) return res;
+  res.volts = (lvl[P]-lvl[N])*BATT_V;
+  if(res.volts===0) return res;
+  if(res.volts<0){ res.reversed = true; [N,P]=[P,N]; }
+  // A battery counts only if it sits on a path from output negative to output positive
+  const walk = (from, dir) => {
+    const seen = new Set([from]), st=[from];
+    while(st.length){ const u=st.pop(); for(const [v,d] of adj[u]||[]) if(d===dir && !seen.has(v)){ seen.add(v); st.push(v);} }
+    return seen;
+  };
+  const fromN = walk(N,1), toP = walk(P,-1);
+  const steps = Math.abs(res.volts)/BATT_V, count = Array(steps).fill(0);
+  for(const b of bats) if(fromN.has(b.neg) && toP.has(b.pos)){
+    const k = lvl[b.neg]-lvl[N];
+    if(k>=0 && k<steps){ count[k]++; res.used++; }
   }
-  return rows;
+  res.ah = Math.min(...count)*BATT_AH;
+  res.balanced = res.ah>0 && count.every(c=>c===count[0]);
+  return res;
+}
+// Reference wiring: p strings of s batteries, output taken from opposite corners
+function reference(s,p){
+  const w=[], id=(j,k)=> (s===2&&p===3) ? j+k*3 : j*s+k;
+  for(let j=0;j<p;j++) for(let k=0;k<s-1;k++) w.push([id(j,k)+'p', id(j,k+1)+'n']);
+  for(let j=0;j<p-1;j++){ w.push([id(j,0)+'n', id(j+1,0)+'n']); w.push([id(j,s-1)+'p', id(j+1,s-1)+'p']); }
+  w.push(['On', id(0,0)+'n']); w.push(['Op', id(p-1,s-1)+'p']);
+  return w;
+}
+
+/* ===== App state ===== */
+const $ = id => document.getElementById(id);
+const store = {
+  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test')); }catch(e){ return null; } },
+  set(v){ try{ localStorage.setItem('bbl-test', JSON.stringify(v)); }catch(e){} }
 };
-HT.endEval=async function(rows,minTrain=500,block=250){
-  const test=[];
-  for(let s=minTrain;s<rows.length;s+=block){
-    const w=Learner.fit(rows.slice(0,s),Learner.identity,3,800,0.5);
-    for(const r of rows.slice(s,s+block))test.push(Object.assign({},r,{c:Learner.p(w,r.x)}));
-    await sleep(10);
+let mode='learn', wires=[], count=2, selected=null, locked=false, wasShort=false;
+let practice={n:4}, lesson=0;
+let test = store.get() || {name:'', i:0, results:[], shorts:0, wires:[]};
+
+const hash = str => { let h=2166136261; for(const c of str){ h^=c.charCodeAt(0); h=Math.imul(h,16777619);} return h>>>0; };
+const loadFor = i => TASKS[i].loads[hash(test.name.trim().toLowerCase()+'|'+i) % TASKS[i].loads.length];
+const fmt = x => String(Math.round(x*100)/100);
+const el = (tag, html, cls) => { const e=document.createElement(tag); if(html!=null) e.innerHTML=html; if(cls) e.className=cls; return e; };
+const btn = (text, fn, cls) => { const b=el('button',null,cls); b.textContent=text; b.type='button'; b.onclick=fn; return b; };
+const row = (...kids) => { const r=el('div',null,'row'); r.append(...kids); return r; };
+
+/* ===== 3D bench ===== */
+const view = $('view');
+let renderer, scene, camera, bench, cableGroup, sparks, ring, lcd, terminals={}, hits=[], needsDraw=true;
+const cam = {theta:0, phi:0.78, r:9, base:9};
+
+function canvasTex(w,h,draw){
+  const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h);
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; t.anisotropy=4; return t;
+}
+const mat = (color, rough=0.5, metal=0, extra={}) => new THREE.MeshStandardMaterial(Object.assign({color:new THREE.Color(color).convertSRGBToLinear(), roughness:rough, metalness:metal},extra));
+function mesh(geo, m, x=0,y=0,z=0, parent){
+  const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.castShadow=true; o.receiveShadow=true; if(parent) parent.add(o); return o;
+}
+function roundBox(w,h,d,r){
+  const s=new THREE.Shape(), x=-w/2+r, y=-d/2+r, iw=w-2*r, id=d-2*r;
+  s.absarc(x+iw,y+id,r,0,Math.PI/2); s.absarc(x,y+id,r,Math.PI/2,Math.PI);
+  s.absarc(x,y,r,Math.PI,1.5*Math.PI); s.absarc(x+iw,y,r,1.5*Math.PI,2*Math.PI);
+  const b=0.025;
+  const g=new THREE.ExtrudeGeometry(s,{depth:h-2*b, bevelEnabled:true, bevelSize:b, bevelThickness:b, bevelOffset:-b, bevelSegments:3, curveSegments:8});
+  g.rotateX(-Math.PI/2); g.translate(0,-h/2+b,0); return g;
+}
+function textPlane(text,w,h,fg,bg){
+  const t=canvasTex(256, Math.round(256*h/w), (g,W,H)=>{
+    if(bg){ g.fillStyle=bg; g.fillRect(0,0,W,H); }
+    g.fillStyle=fg; g.font=`700 ${H*0.78}px Arial`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,W/2,H/2+H*0.04);
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:t, transparent:true, toneMapped:false}));
+}
+function post(parent, key, x,y,z, positive){
+  const lead=mat('#b9bec2',0.32,0.85), colour=mat(positive?'#d3261a':'#16191b',0.45);
+  mesh(new THREE.CylinderGeometry(0.17,0.19,0.07,32), colour, x,y+0.035,z, parent);
+  mesh(new THREE.CylinderGeometry(0.085,0.1,0.17,24), lead, x,y+0.15,z, parent);
+  mesh(new THREE.CylinderGeometry(0.125,0.125,0.05,6), lead, x,y+0.17,z, parent);
+  mesh(new THREE.CylinderGeometry(0.04,0.04,0.09,12), lead, x,y+0.27,z, parent);
+  const hit=new THREE.Mesh(new THREE.SphereGeometry(0.3,12,10), new THREE.MeshBasicMaterial({visible:false}));
+  hit.position.set(x,y+0.18,z); hit.userData.terminal=key; parent.add(hit); hits.push(hit);
+  terminals[key]=new THREE.Vector3(x,y+0.23,z);
+  const sign=textPlane(positive?'+':'−',0.24,0.24,positive?'#ff5a4d':'#ffffff');
+  sign.rotation.x=-Math.PI/2; sign.position.set(x,y+0.006,z+0.3); parent.add(sign);
+}
+function battery(i,x,z){
+  const g=new THREE.Group(); bench.add(g);
+  const body=mat('#242a2f',0.55,0.05), lid=mat('#3a434a',0.4,0.05);
+  mesh(roundBox(1.7,1.0,1.05,0.1), body, x,0.5,z, g);
+  mesh(roundBox(1.74,0.14,1.09,0.1), lid, x,1.07,z, g);
+  mesh(roundBox(1.74,0.08,1.09,0.1), lid, x,0.04,z, g);
+  for(let k=-3;k<=3;k++){
+    mesh(new THREE.BoxGeometry(0.05,0.82,0.03), body, x+k*0.23,0.52,z-0.535, g);
   }
-  const brier=k=>test.reduce((a,r)=>a+(r[k]-(r.liveRes==='UP'))**2,0)/test.length;
-  const hit=(list,k)=>list.filter(r=>(r[k]>=0.5?'UP':'DOWN')===r.liveRes).length;
-  const bands=[[0.5,0.6],[0.6,0.7],[0.7,0.8],[0.8,0.9],[0.9,1.01]].map(([lo,hi])=>{
-    const f=k=>{const l=test.filter(r=>{const c=Math.max(r[k],1-r[k]);return c>=lo&&c<hi});const w=hit(l,k);return{n:l.length,w,ci:Core.wilson(w,l.length)}};
-    return{lo,hi,formula:f('p'),corrected:f('c')};});
-  const ot=test.filter(r=>r.oracleSide);
-  return{n:test.length,bands,bp:brier('p'),bc:brier('c'),ap:hit(test,'p')/test.length,ac:hit(test,'c')/test.length,
-    simple:ot.length?ot.filter(r=>r.oracleSide===r.liveRes).length/ot.length:NaN};
-};
-async function reportEnding(rows){
-  if(rows.length<800){$('htOut').textContent=`Only ${rows.length} usable rounds. At least 800 are needed.`;return}
-  $('htMsg').textContent='Training and testing…';
-  const e=await HT.endEval(rows),helps=e.bc<e.bp;
-  Learner.hist=helps?Learner.fit(rows,Learner.identity,3,800,0.5):null;
-  try{helps?localStorage.setItem(ENDKEY,JSON.stringify({w:Learner.hist,n:rows.length,last:rows[rows.length-1].epoch})):localStorage.removeItem(ENDKEY)}catch(x){}
-  const cell=b=>b.n?`${(100*b.w/b.n).toFixed(1)}% of ${b.n}`:'—';
-  $('htOut').innerHTML=`<table><tr><th>Stated confidence</th><th>Formula: actually right</th><th>Corrected: actually right</th></tr>${e.bands.map(b=>`<tr><td>${Math.round(b.lo*100)}–${Math.min(100,Math.round(b.hi*100))}%</td><td>${cell(b.formula)}</td><td>${cell(b.corrected)}</td></tr>`).join('')}</table>
-    <div style="margin-top:6px">All ${e.n} unseen rounds: formula ${pc(e.ap)}, corrected ${pc(e.ac)}, just following Chainlink vs lock ${pc(e.simple)}.<br>Error score (lower is better): formula ${e.bp.toFixed(4)}, corrected ${e.bc.toFixed(4)}.<br><b>${helps?'The correction helped on unseen rounds and is now used by the 1-minute call.':'The correction did not help, so it is not used.'}</b></div>
-    <div class="dim">This is the ending round, where betting is already closed. Each row should be right about as often as its stated confidence.</div>`;
-  $('htMsg').textContent=`Done: ${rows.length} rounds, epochs ${rows[0].epoch}–${rows[rows.length-1].epoch}.`;
+  for(let k=0;k<6;k++) mesh(new THREE.CylinderGeometry(0.055,0.06,0.035,20), body, x-0.25+k*0.1,1.155,z-0.27, g);
+  // carry handle
+  const h=new THREE.CatmullRomCurve3([[-0.35,1.15,-0.43],[-0.27,1.27,-0.45],[0.27,1.27,-0.45],[0.35,1.15,-0.43]].map(p=>new THREE.Vector3(x+p[0],p[1],z+p[2])));
+  mesh(new THREE.TubeGeometry(h,24,0.03,10), mat('#14181b',0.7), 0,0,0, g);
+  const label=canvasTex(768,384,(c,W,H)=>{
+    c.fillStyle='#f2b705'; c.fillRect(0,0,W,H);
+    c.fillStyle='#12181c'; c.fillRect(0,0,W,92); c.fillRect(0,H-58,W,58);
+    c.textBaseline='middle'; c.fillStyle='#fff'; c.font='700 52px Arial'; c.fillText('BENCHCELL AGM',28,48);
+    c.textAlign='right'; c.fillStyle='#f2b705'; c.fillText('B'+(i+1),W-28,48); c.textAlign='left';
+    c.fillStyle='#12181c'; c.font='700 150px Arial'; c.fillText(BATT_V+'V',28,200);
+    c.font='700 86px Arial'; c.fillText(BATT_AH+'Ah',420,212);
+    c.fillStyle='#fff'; c.font='500 30px Arial'; c.fillText('SEALED LEAD-ACID  •  DEEP CYCLE  •  TRAINING UNIT',28,H-28);
+  });
+  const l=new THREE.Mesh(new THREE.PlaneGeometry(1.42,0.71), mat('#ffffff',0.45,0,{map:label}));
+  l.position.set(x,0.52,z+0.527); g.add(l);
+  const tag=textPlane('B'+(i+1),0.34,0.22,'#12181c','#f2b705');
+  tag.rotation.x=-Math.PI/2; tag.position.set(x,1.146,z+0.12); g.add(tag);
+  post(g, i+'n', x-0.6,1.14,z, false);
+  post(g, i+'p', x+0.6,1.14,z, true);
 }
-// ---------- crowd timing: rebuild past betting pools from the contract's bet events
-const BETBULL='0x438122d8cff518d18388099a5181f0d17a12b4f1b55faedf6e4a6acee0060c12',BETBEAR='0x0d8c1fe3e67ab767116a81f122b83c2557a8c2564019cb7c4f83de1aeb1f1f0d';
-const LOGRPCS=['https://bsc-rpc.publicnode.com','https://bsc.drpc.org','https://1rpc.io/bnb','https://bsc-dataseed.bnbchain.org'];
-let logRpc=0;
-async function rpcOne(url,method,params){
-  const r=await fetch(url,{method:'POST',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-  const j=await r.json();if(j.error)throw new Error(j.error.message||'RPC error');if(j.result===undefined||j.result===null)throw new Error('empty reply');return j.result;
+function outputBox(z){
+  mesh(roundBox(2.5,0.42,0.85,0.08), mat('#c7ced2',0.38,0.55), 0,0.21,z, bench);
+  const t=textPlane('LOAD / OUTPUT',1.1,0.17,'#12181c'); t.position.set(0,0.22,z+0.428); bench.add(t);
+  post(bench,'On',-0.85,0.42,z,false);
+  post(bench,'Op',0.85,0.42,z,true);
+  const c=document.createElement('canvas'); c.width=256; c.height=112;
+  const tex=new THREE.CanvasTexture(c); tex.encoding=THREE.sRGBEncoding;
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.39), new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+  screen.rotation.x=-Math.PI/2; screen.position.set(0,0.426,z); bench.add(screen);
+  lcd={c,tex};
 }
-const toHex=n=>'0x'+n.toString(16);
-async function blockHead(n){
-  let last;for(let a=0;a<RPCS.length*2;a++){try{const b=await rpcOne(RPCS[a%RPCS.length],'eth_getBlockByNumber',[n==='latest'?n:toHex(n),false]);return{n:Number(b.number),t:Number(b.timestamp)}}catch(e){last=e;await sleep(300)}}
-  throw last;
+function setLCD(text){
+  if(!lcd) return;
+  const g=lcd.c.getContext('2d'); g.fillStyle='#07110c'; g.fillRect(0,0,256,112);
+  g.fillStyle='#7dfcb4'; g.font='700 56px monospace'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,128,60);
+  lcd.tex.needsUpdate=true; needsDraw=true;
 }
-async function blockHeads(list){
-  for(let a=0;a<RPCS.length;a++){
-    try{const r=await fetch(RPCS[a],{method:'POST',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(list.map((n,i)=>({jsonrpc:'2.0',id:i,method:'eth_getBlockByNumber',params:[toHex(n),false]})))});
-      const j=await r.json();if(!Array.isArray(j))continue;const out=new Array(list.length);
-      for(const x of j)if(x.result)out[x.id]={n:Number(x.result.number),t:Number(x.result.timestamp)};
-      if(out.filter(Boolean).length===list.length)return out}catch(e){}
+function dispose(group){
+  group.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){ if(o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+  group.clear();
+}
+let extent={w:5,d:4,cz:0};
+function buildBench(n){
+  count=n; if(!scene) return;
+  dispose(bench); terminals={}; hits=[];
+  const cols = n<=3 ? n : (n===4?2:3), rows=Math.ceil(n/cols), dx=2.25, dz=2.3;
+  for(let i=0;i<n;i++){
+    const r=Math.floor(i/cols), c=i%cols;
+    battery(i, (c-(cols-1)/2)*dx, (r-(rows-1)/2)*dz);
   }
-  const out=[];for(const n of list)out.push(await blockHead(n));return out;
+  const oz=(rows-1)/2*dz+1.65;
+  outputBox(oz);
+  extent={w:Math.max(cols*dx+0.3,3), d:oz+(rows-1)/2*dz+1.5, cz:(oz-(rows-1)/2*dz)/2};
+  fitCamera();
 }
-async function blockAt(ts,top){
-  const back=await blockHead(top.n-200000),rate=(top.t-back.t)/200000;let g=Math.round(top.n-(top.t-ts)/rate);
-  for(let i=0;i<6;i++){const h=await blockHead(Math.min(top.n,g));if(Math.abs(h.t-ts)<=3)return h.n;g=h.n+Math.round((ts-h.t)/rate)}
-  return Math.min(top.n,g);
+function fitCamera(){
+  if(!camera) return;
+  const t=Math.tan(camera.fov*Math.PI/360);
+  cam.base=Math.max(extent.w/(2*t*camera.aspect), (extent.d+1)/(2*t))*1.06+0.8;
+  cam.r=cam.base; cam.theta=0; cam.phi=0.72; placeCamera();
 }
-async function betLogs(from,to){
-  const errs=[];
-  for(let a=0;a<LOGRPCS.length;a++){const k=(logRpc+a)%LOGRPCS.length;
-    try{const l=await rpcOne(LOGRPCS[k],'eth_getLogs',[{address:CONTRACT,fromBlock:toHex(from),toBlock:toHex(to),topics:[[BETBULL,BETBEAR]]}]);
-      if(!l.length&&to-from>1500)throw new Error('returned no bets');logRpc=k;return l}
-    catch(e){errs.push(LOGRPCS[k].split('/')[2]+': '+String(e.message).slice(0,70))}}
-  throw new Error(errs.join(' | '));
+function placeCamera(){
+  const y=0.5;
+  camera.position.set(cam.r*Math.sin(cam.phi)*Math.sin(cam.theta), y+cam.r*Math.cos(cam.phi), extent.cz+cam.r*Math.sin(cam.phi)*Math.cos(cam.theta));
+  camera.lookAt(0,y,extent.cz); needsDraw=true;
 }
-HT.CPS=[60,30,20,15,10,6,3,0];
-// only rounds whose rebuilt bets add up exactly to the contract's final pools are kept
-HT.crowdRows=function(rounds,bets){
-  const rows=[];
-  for(const r of rounds){const l=bets.get(r.epoch);if(!l)continue;
-    const sum=(up,a,b)=>l.reduce((s,x)=>s+(x.up===up&&x.t>a&&x.t<=b?x.amt:0),0);
-    const bu=sum(true,-Infinity,Infinity),be=sum(false,-Infinity,Infinity);
-    if(Math.abs(bu-r.bull)>1e-7*Math.max(1,r.bull)||Math.abs(be-r.bear)>1e-7*Math.max(1,r.bear))continue;
-    const row={epoch:r.epoch,result:Core.outcome(r.lock,r.close),bull:r.bull,bear:r.bear};
-    for(const s of HT.CPS){const end=s?r.lockTs-s:Infinity,start=r.lockTs-s-30;
-      row['up'+s]=sum(true,-Infinity,end);row['down'+s]=sum(false,-Infinity,end);row['newup'+s]=sum(true,start,end);row['newdown'+s]=sum(false,start,end)}
-    rows.push(row);
+function drawCables(short){
+  if(!scene) return;
+  dispose(cableGroup);
+  wires.forEach(([a,b],i)=>{
+    const A=terminals[a], B=terminals[b]; if(!A||!B) return;
+    const dist=A.distanceTo(B), lift=0.28+dist*0.09+(i%4)*0.11;
+    const side=new THREE.Vector3(-(B.z-A.z),0,B.x-A.x).normalize().multiplyScalar(((i%3)-1)*0.16);
+    const p1=A.clone().lerp(B,0.18).add(side); p1.y=Math.max(A.y,B.y)+lift;
+    const p2=A.clone().lerp(B,0.82).add(side); p2.y=p1.y;
+    const curve=new THREE.CubicBezierCurve3(A,p1,p2,B);
+    const isPos = a.endsWith('p') && b.endsWith('p'), isNeg = a.endsWith('n') && b.endsWith('n');
+    const colour = isPos?'#cf2519' : isNeg?'#17191b' : '#e07b12';
+    const m=mat(colour,0.35,0.05, short?{emissive:new THREE.Color('#ff2200'),emissiveIntensity:0.5}:{});
+    const tube=mesh(new THREE.TubeGeometry(curve,48,0.055,12), m, 0,0,0, cableGroup);
+    tube.userData.wire=i;
+    const fat=mesh(new THREE.TubeGeometry(curve,24,0.13,6), new THREE.MeshBasicMaterial({visible:false}),0,0,0,cableGroup);
+    fat.userData.wire=i;
+    for(const P of [A,B]){
+      mesh(new THREE.TorusGeometry(0.075,0.028,10,24), mat('#c9863a',0.3,0.9), P.x,P.y,P.z, cableGroup).rotation.x=Math.PI/2;
+    }
+  });
+  needsDraw=true;
+}
+function initScene(){
+  renderer=new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.outputEncoding=THREE.sRGBEncoding;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.1;
+  renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  view.prepend(renderer.domElement);
+  scene=new THREE.Scene();
+  camera=new THREE.PerspectiveCamera(36,1,0.1,100);
+  // studio environment so the metal has something to reflect
+  const env=new THREE.Scene(); env.background=new THREE.Color(0.18,0.2,0.22);
+  [[0,6,0,8,0.2,8,2.2],[-7,2,2,0.2,4,6,1.1],[7,3,-2,0.2,3,5,0.8]].forEach(([x,y,z,w,h,d,k])=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshBasicMaterial({color:new THREE.Color(k,k,k)})); m.position.set(x,y,z); env.add(m);
+  });
+  const pm=new THREE.PMREMGenerator(renderer); scene.environment=pm.fromScene(env,0.04).texture;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x334044,0.45));
+  const sun=new THREE.DirectionalLight(0xffffff,1.1); sun.position.set(-4,8,5); sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048); const s=sun.shadow.camera; s.left=-7;s.right=7;s.top=7;s.bottom=-7; sun.shadow.bias=-0.0005; sun.shadow.radius=4;
+  scene.add(sun);
+  const wood=canvasTex(512,512,(g,W,H)=>{
+    g.fillStyle='#8a6a48'; g.fillRect(0,0,W,H);
+    for(let i=0;i<420;i++){ g.strokeStyle=`rgba(${i%2?'60,38,20':'190,150,105'},${0.05+Math.random()*0.12})`; g.lineWidth=1+Math.random()*3;
+      const y=Math.random()*H; g.beginPath(); g.moveTo(0,y); g.bezierCurveTo(W/3,y+Math.random()*14-7,W*2/3,y+Math.random()*14-7,W,y); g.stroke(); }
+  });
+  wood.wrapS=wood.wrapT=THREE.RepeatWrapping; wood.repeat.set(2,2);
+  mesh(new THREE.BoxGeometry(11,0.3,9), mat('#ffffff',0.65,0,{map:wood}), 0,-0.15,0.5, scene);
+  bench=new THREE.Group(); cableGroup=new THREE.Group(); scene.add(bench,cableGroup);
+  ring=new THREE.Mesh(new THREE.TorusGeometry(0.24,0.035,10,40), new THREE.MeshBasicMaterial({color:0xffd21f}));
+  ring.rotation.x=Math.PI/2; ring.visible=false; scene.add(ring);
+  const sg=new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(180),3));
+  sparks=new THREE.Points(sg, new THREE.PointsMaterial({color:0xffcc33,size:0.09})); sparks.visible=false; scene.add(sparks);
+  const resize=()=>{ const w=view.clientWidth,h=view.clientHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); fitCamera(); };
+  new ResizeObserver(resize).observe(view); resize();
+  bindPointer();
+  let sparkEnd=0;
+  sparks.userData.start=at=>{ const p=sg.attributes.position.array; sparks.userData.v=[];
+    for(let i=0;i<60;i++){ p.set([at.x,at.y,at.z],i*3); sparks.userData.v.push([(Math.random()-.5)*.09,Math.random()*.09,(Math.random()-.5)*.09]); }
+    sparks.visible=true; sparkEnd=performance.now()+900; };
+  (function loop(){
+    requestAnimationFrame(loop);
+    if(sparks.visible){
+      const p=sg.attributes.position.array;
+      sparks.userData.v.forEach((v,i)=>{ v[1]-=0.004; for(let k=0;k<3;k++) p[i*3+k]+=v[k]; });
+      sg.attributes.position.needsUpdate=true; needsDraw=true;
+      if(performance.now()>sparkEnd) sparks.visible=false;
+    }
+    if(needsDraw){ needsDraw=false; renderer.render(scene,camera); }
+  })();
+}
+function bindPointer(){
+  const dom=renderer.domElement, pts=new Map(), ray=new THREE.Raycaster(); let moved=0, pinch=0;
+  const span=()=>{ const [a,b]=[...pts.values()]; return Math.hypot(a.x-b.x,a.y-b.y); };
+  dom.addEventListener('pointerdown',e=>{ if(pts.size===0) moved=0; pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); dom.setPointerCapture(e.pointerId); if(pts.size===2){ pinch=span(); moved=99; } });
+  dom.addEventListener('pointermove',e=>{
+    const p=pts.get(e.pointerId); if(!p) return;
+    const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
+    if(pts.size===2){ const d=span(); if(d>0) cam.r=THREE.MathUtils.clamp(cam.r*pinch/d, cam.base*0.45, cam.base*1.6); pinch=d; placeCamera(); return; }
+    moved+=Math.abs(dx)+Math.abs(dy);
+    if(moved>6){ cam.theta-=dx*0.006; cam.phi=THREE.MathUtils.clamp(cam.phi-dy*0.005,0.08,1.35); placeCamera(); }
+  });
+  const up=e=>{
+    const had=pts.delete(e.pointerId);
+    if(!had || e.type==='pointercancel' || moved>6 || pts.size) return;
+    const r=dom.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1), camera);
+    const t=ray.intersectObjects(hits)[0];
+    if(t) return tapTerminal(t.object.userData.terminal);
+    const w=ray.intersectObjects(cableGroup.children).find(h=>h.object.userData.wire!=null);
+    if(w && !locked){ wires.splice(w.object.userData.wire,1); changed(); }
+  };
+  dom.addEventListener('pointerup',up); dom.addEventListener('pointercancel',up);
+  dom.addEventListener('wheel',e=>{ e.preventDefault(); cam.r=THREE.MathUtils.clamp(cam.r*(1+Math.sign(e.deltaY)*0.08), cam.base*0.45, cam.base*1.6); placeCamera(); },{passive:false});
+}
+const termName = k => (k[0]==='O'?'Output':'B'+(+k.slice(0,-1)+1)) + (k.endsWith('p')?' +':' −');
+function select(k){
+  selected=k; if(ring){ ring.visible=!!k; if(k) ring.position.copy(terminals[k]).y-=0.05; needsDraw=true; }
+  $('hint').textContent = locked ? 'Wiring is locked. Drag to look around.' : k ? termName(k)+' selected. Tap a second terminal.' : 'Tap two terminals to run a cable. Tap a cable to remove it. Drag to rotate.';
+}
+function tapTerminal(k){
+  if(locked) return;
+  if(!selected) return select(k);
+  if(selected!==k && !wires.some(([a,b])=>(a===selected&&b===k)||(a===k&&b===selected))){ wires.push([selected,k]); select(null); changed(k); }
+  else select(null);
+}
+
+/* ===== Reacting to wiring changes ===== */
+let liveMeter=null;
+function changed(lastKey){
+  const r=solve(count,wires);
+  drawCables(r.short); select(null);
+  $('alarm').hidden=!r.short;
+  if(r.short){
+    $('alarm').textContent='SHORT CIRCUIT. On a real bank this arcs and can burst a battery. Remove the faulty cable.';
+    if(!wasShort){
+      if(sparks && lastKey) sparks.userData.start(terminals[lastKey]);
+      if(mode==='test' && !locked) test.shorts++;
+    }
   }
-  return rows;
-};
-HT.crowdEval=function(rows,fee){
-  return HT.CPS.map(s=>{const t={all:[0,0,0],big:[0,0,0],fresh:[0,0,0]};let inShare=0;
-    const add=(k,u,d,r)=>{if(u===d)return;const pick=u>d?'UP':'DOWN';t[k][0]++;t[k][1]+=pick===r.result?1:0;
-      t[k][2]+=Core.pnl(pick,{result:r.result,total:r.bull+r.bear,bull:r.bull,bear:r.bear},0.01,0.0001,fee)/0.01};
-    for(const r of rows){const u=r['up'+s],d=r['down'+s];inShare+=(u+d)/(r.bull+r.bear);add('all',u,d,r);
-      if(u+d>0&&Math.max(u,d)/(u+d)>=0.6)add('big',u,d,r);add('fresh',r['newup'+s],r['newdown'+s],r)}
-    const f=k=>({n:t[k][0],acc:t[k][0]?t[k][1]/t[k][0]:NaN,ret:t[k][0]?t[k][2]/t[k][0]:NaN});
-    return{s,in:rows.length?inShare/rows.length:0,all:f('all'),big:f('big'),fresh:f('fresh')};});
-};
-async function runCrowd(){
-  const msg=t=>$('htMsg').textContent=t,count=+$('cwN').value;
-  if(!S.epoch||S.fee===null)throw new Error('Wait until the status says Live.');
-  const rounds=[],end=S.epoch-2;
-  for(let i=0;i<count&&!HT.stop;i+=40){msg(`1/2 Reading rounds… ${i}/${count}`);
-    const res=await rpcBatch([...Array(Math.min(40,count-i))].map((_,j)=>[CONTRACT,SEL.round+(end-i-j).toString(16).padStart(64,'0')]));
-    for(const hx of res){if(!hx)continue;const r=Core.decodeRound(hx);r.startTs=Number(BigInt('0x'+hx.slice(66,130)));if(r.called&&r.total>0)rounds.push(r)}}
-  rounds.sort((a,b)=>a.epoch-b.epoch);if(!rounds.length)return[];
-  msg('2/2 Locating blocks…');
-  const top=await blockHead('latest'),lo=await blockAt(rounds[0].startTs-5,top);
-  let to=await blockAt(rounds[rounds.length-1].lockTs+5,top),size=2000,good=0,stuck=0;HT.note='';
-  const bets=new Map(),hi=to;
-  while(to>=lo&&!HT.stop){
-    const from=Math.max(lo,to-size+1),pts=[from];for(let b=from+500;b<to;b+=500)pts.push(b);if(to>from)pts.push(to);
-    let logs,heads;try{logs=await betLogs(from,to);heads=await blockHeads(pts)}catch(e){
-      good=0;if(size>250){size=Math.floor(size/2);await sleep(700);continue}
-      if(++stuck<3){await sleep(5000);continue}
-      if(bets.size){HT.note='Stopped early because the free nodes refused older history.';break}
-      throw new Error('No free node would return bet history, so this test cannot run. The live scoreboard still measures it. Details: '+e.message)}
-    stuck=0;
-    const timeOf=bn=>{let i=0;while(i<heads.length-2&&bn>heads[i+1].n)i++;const a=heads[i],b=heads[i+1]||a;return b.n===a.n?a.t:a.t+(bn-a.n)*(b.t-a.t)/(b.n-a.n)};
-    for(const x of logs){const ep=Number(BigInt(x.topics[2]));if(!bets.has(ep))bets.set(ep,[]);
-      bets.get(ep).push({t:x.blockTimestamp?Number(x.blockTimestamp):timeOf(Number(x.blockNumber)),up:x.topics[0].toLowerCase()===BETBULL,amt:Number(BigInt(x.data))/1e18})}
-    to=from-1;if(++good%25===0&&size<4000)size*=2;
-    msg(`2/2 Rebuilding pools… ${Math.min(100,Math.round(100*(hi-to)/Math.max(1,hi-lo)))}%`);
-    await sleep(60);
+  wasShort=r.short;
+  const show = mode!=='test' || locked;
+  setLCD(!show?'TEST': r.short?'FAULT': r.volts==null?'--.- V': r.volts.toFixed(1)+' V');
+  if(liveMeter) liveMeter(r);
+  if(mode==='test' && !locked){ test.wires=wires; store.set(test); }
+}
+function setBench(n, w=[]){
+  wires=w.map(x=>[...x]); wasShort=solve(n,wires).short; selected=null;
+  buildBench(n); changed();
+}
+function setLocked(v){
+  locked=v; $('undo').disabled=v; $('clear').disabled=v; select(null);
+}
+$('undo').onclick=()=>{ wires.pop(); changed(); };
+$('clear').onclick=()=>{ wires=[]; changed(); };
+$('reset').onclick=()=>fitCamera();
+
+/* ===== Learn ===== */
+const LESSONS=[
+ {name:'Series', s:3,p:1, rule:'Positive of one battery goes to negative of the next.',
+  f:['V bank = 12 + 12 + 12 = 36 V','Ah bank = 100 Ah (does not add)','Energy = 36 × 100 = 3,600 Wh'],
+  why:'The same current passes through every battery, so their voltages stack. Use series when the equipment needs a higher voltage. A weak battery limits the whole string.'},
+ {name:'Parallel', s:1,p:3, rule:'All positives joined together, all negatives joined together.',
+  f:['V bank = 12 V (does not add)','Ah bank = 100 + 100 + 100 = 300 Ah','Energy = 12 × 300 = 3,600 Wh'],
+  why:'Each battery supplies a share of the current, so capacity adds. Use parallel for longer run time at the same voltage. Join only batteries of the same voltage, type and charge level.'},
+ {name:'Series-parallel', s:2,p:2, rule:'Build equal series strings first, then connect the strings in parallel.',
+  f:['V bank = 2 in series × 12 = 24 V','Ah bank = 2 strings × 100 = 200 Ah','Energy = 24 × 200 = 4,800 Wh'],
+  why:'This raises both voltage and capacity. Every string must have the same number of batteries, otherwise the strings fight each other.'}
+];
+function learn(){
+  const P=$('panel'); P.innerHTML=''; setLocked(true);
+  const L=LESSONS[lesson];
+  setBench(L.s*L.p, reference(L.s,L.p));
+  P.append(el('h2','How battery banks work'));
+  P.append(row(...LESSONS.map((l,i)=>{ const b=btn(l.name,()=>{lesson=i;learn();}); b.setAttribute('aria-pressed',i===lesson); return b; })));
+  P.append(el('p',`<b>${L.rule}</b>`), el('p',L.why));
+  L.f.forEach(t=>P.append(el('div',t,'f')));
+  P.append(el('h3','Running the load'));
+  P.append(el('div','Current I (A) = Power P (W) ÷ Voltage V','f'));
+  P.append(el('div',`Run time (h) = V × Ah × ${DOD} ÷ P`,'f'));
+  P.append(el('p',`The ${DOD} means only ${DOD*100}% of a lead-acid battery is used, to protect its life. Current per battery = load current ÷ number of strings. These figures ignore cable, inverter and Peukert losses, so real run time is shorter.`,'mute'));
+  P.append(el('p','On the bench, red cables join positive to positive, black join negative to negative, and orange join opposite terminals. Taking the output from opposite ends of a parallel bank helps the batteries share the load.','mute'));
+  P.append(el('h3','Bench safety'));
+  P.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, fit a fuse close to the bank positive, and never bridge + to − of one battery or one string.','mute'));
+}
+
+/* ===== Practice ===== */
+function practiceView(){
+  const P=$('panel'); P.innerHTML=''; setLocked(false);
+  P.append(el('h2','Free practice'), el('p','Wire any arrangement and watch the readings change. Nothing is graded here.'));
+  const sel=el('select'); sel.id='nSel'; sel.setAttribute('aria-label','Number of batteries');
+  [2,3,4,6].forEach(n=>{ const o=el('option',n+' batteries'); o.value=n; o.selected=n===practice.n; sel.append(o); });
+  const meter=el('div',null,'meter'), status=el('p'), watts=el('input'), run=el('p',null,'mute');
+  watts.type='number'; watts.id='watts'; watts.value=600; watts.min=1;
+  const q=el('div',null,'q'); q.append(el('label','Test load (W)'),watts);
+  P.append(sel,meter,status,q,run);
+  liveMeter=r=>{
+    const v=r.volts, ok=v!=null && v!==0 && !r.short;
+    meter.innerHTML=`<div><small>Voltage</small>${ok?v+' V':'--'}</div><div><small>Capacity</small>${ok?r.ah+' Ah':'--'}</div><div><small>Energy</small>${ok?fmt(Math.abs(v)*r.ah/1000)+' kWh':'--'}</div>`;
+    let s='Connect both output studs to the bank to get a reading.', c='';
+    if(r.short){ s='Short circuit.'; c='no'; }
+    else if(r.reversed){ s='Reverse polarity: output + is on the negative side. This damages equipment.'; c='no'; }
+    else if(ok){
+      if(r.used<count){ s=`Working, but ${count-r.used} battery(ies) are not part of the bank.`; c='no'; }
+      else if(!r.balanced){ s='Unbalanced bank: the series stages hold different numbers of batteries.'; c='no'; }
+      else { const ns=v/BATT_V, np=r.ah/BATT_AH; s=`Good bank: ${ns} in series × ${np} in parallel (${ns}S${np}P).`; c='ok'; }
+    }
+    status.textContent=s; status.className=c;
+    const w=+watts.value;
+    run.textContent = ok && !r.reversed && r.ah && w>0 ? `Load current ${fmt(w/v)} A. Run time about ${fmt(v*r.ah*DOD/w)} h at ${DOD*100}% discharge.` : '';
+  };
+  watts.oninput=()=>liveMeter(solve(count,wires));
+  sel.onchange=()=>{ practice.n=+sel.value; setBench(practice.n); };
+  setBench(practice.n);
+}
+
+/* ===== Test ===== */
+function questions(i){
+  const t=TASKS[i], P=loadFor(i), V=t.s*BATT_V, Ah=t.p*BATT_AH, I=P/V, kWh=V*Ah/1000, h=V*Ah*DOD/P;
+  const energy={q:'Stored energy (kWh)', a:kWh, w:`${V} V × ${Ah} Ah ÷ 1000 = ${fmt(kWh)} kWh`};
+  const amps={q:`Current drawn by the ${P} W load (A)`, a:I, w:`${P} W ÷ ${V} V = ${fmt(I)} A`};
+  const time={q:`Run time at ${DOD*100}% discharge (hours)`, a:h, w:`${V} × ${Ah} × ${DOD} ÷ ${P} = ${fmt(h)} h`};
+  const first = t.design ? [
+    {q:'Batteries in series in each string', a:t.s, w:`${V} V ÷ ${BATT_V} V = ${t.s}`, pts:2},
+    {q:'Number of parallel strings', a:t.p, w:`${Ah} Ah ÷ ${BATT_AH} Ah = ${t.p}`, pts:2}
+  ] : [
+    {q:'Bank voltage (V)', a:V, w:`${t.s} in series × ${BATT_V} V = ${V} V`, pts:2},
+    {q:'Bank capacity (Ah)', a:Ah, w:`${t.p} in parallel × ${BATT_AH} Ah = ${Ah} Ah`, pts:2}
+  ];
+  const rest=[energy,amps,time];
+  if(i===2){ rest.forEach((x,k)=>x.pts=k<2?2:3); rest.splice(2,0,{q:'Current supplied by each battery (A)', a:I/t.p, w:`${fmt(I)} A ÷ ${t.p} strings = ${fmt(I/t.p)} A`, pts:2}); }
+  else rest.forEach(x=>x.pts=3);
+  return [...first,...rest];
+}
+const isRight=(given,a)=>given!=='' && Math.abs(Number(given)-a)<=Math.max(0.05, a*0.02);
+function grade(i, answers, wiring, shorts){
+  const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V, Ah=t.p*BATT_AH;
+  const good=!r.short && !r.reversed;
+  const checks=[
+    {label:`Output reads +${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:5, ok:good&&r.volts===V},
+    {label:`Capacity is ${Ah} Ah (yours: ${good?r.ah:0} Ah)`, pts:4, ok:good&&r.volts===V&&r.ah===Ah},
+    {label:`All ${t.n} batteries used and balanced`, pts:3, ok:good&&r.used===t.n&&r.balanced}
+  ];
+  questions(i).forEach((q,k)=>checks.push({label:q.q+': '+(answers[k]===''?'no answer':'you wrote '+Number(answers[k])), pts:q.pts, ok:isRight(answers[k],q.a), work:q.w}));
+  const raw=checks.reduce((s,c)=>s+(c.ok?c.pts:0),0), penalty=Math.min(raw, Math.min(shorts,2)*SHORT_PENALTY);
+  return {checks, penalty, shorts, score:raw-penalty, wiring};
+}
+const total=()=>test.results.reduce((s,r)=>s+r.score,0);
+const letter=p=>p>=85?'A':p>=70?'B':p>=PASS_MARK?'C':p>=40?'D':'F';
+
+function testView(){
+  const P=$('panel'); P.innerHTML=''; liveMeter=null;
+  if(!test.name){
+    setLocked(true); setBench(4);
+    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Each task gives 12 marks for wiring and 13 for calculations. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Meter readings are hidden until you submit, and each task can be submitted once.`));
+    const name=el('input'); name.id='sname'; name.placeholder='Full name or student ID'; name.setAttribute('aria-label','Full name or student ID');
+    const err=el('p','', 'no');
+    P.append(name, row(btn('Start test',()=>{ if(name.value.trim().length<2){ err.textContent='Enter your name or ID to start.'; return; }
+      test={name:name.value.trim(), i:0, results:[], shorts:0, wires:[]}; store.set(test); testView(); },'pri')), err);
+    return;
   }
-  return HT.crowdRows(rounds,bets);
+  if(test.i>=TASKS.length) return report(P);
+  const i=test.i, t=TASKS[i], done=test.results[i];
+  setLocked(!!done);
+  setBench(t.n, done?done.wiring:test.wires);
+  P.append(el('p',`Task ${i+1} of ${TASKS.length} for <span id="who"></span>`,'mute'), el('h2',t.title), el('p',t.brief));
+  P.querySelector('#who').textContent=test.name;
+  if(done) return feedback(P,i,done);
+  P.append(el('p',`Batteries are ${BATT_V} V, ${BATT_AH} Ah. Load on this bank: <b>${loadFor(i)} W</b>. Round answers to 2 decimal places.`));
+  const inputs=questions(i).map((q,k)=>{
+    const d=el('div',null,'q'), lab=el('label',`${q.q} <span class="mute">[${q.pts}]</span>`), inp=el('input');
+    inp.type='number'; inp.step='any'; inp.inputMode='decimal'; inp.id=`a${i}_${k}`; lab.htmlFor=inp.id; d.append(lab,inp); P.append(d); return inp;
+  });
+  const warn=el('p','','mute'); let armed=false;
+  const sub=btn('Submit task',()=>{
+    if(!armed){ armed=true; sub.textContent='Confirm submit'; warn.textContent='You cannot change this task after confirming.'; return; }
+    test.results[i]=grade(i, inputs.map(x=>x.value.trim()), wires, test.shorts); store.set(test); testView(); $('panel').scrollIntoView({block:'nearest'});
+  },'pri');
+  P.append(row(sub),warn);
 }
-async function reportCrowd(rows){
-  if(rows.length<100){$('htOut').textContent=`Only ${rows.length} rounds could be rebuilt completely. At least 100 are needed. ${HT.note||''}`;$('htMsg').textContent='';return}
-  const e=HT.crowdEval(rows,S.fee),cell=x=>x.n?`${pc(x.acc)} <span class="dim">(${x.n})</span>`:'—';
-  $('htOut').innerHTML=`<table><tr><th>Seconds before lock</th><th>Final money already in</th><th>Bigger side right</th><th>When it holds 60%+</th><th>Newest 30s of money right</th><th>Return/bet</th></tr>${e.map(x=>
-    `<tr><td>${x.s?x.s+'s':'at lock'}</td><td>${pc(x.in,0)}</td><td>${cell(x.all)}</td><td>${cell(x.big)}</td><td>${cell(x.fresh)}</td><td class="${x.all.ret>0?'up':'dn'}">${x.all.n?pc(x.all.ret):'—'}</td></tr>`).join('')}</table>
-    <div class="dim">Return follows the bigger side, using final payouts, fee and gas. Bet times are accurate to about a second, and live readings arrive a second or two late, so each row is slightly optimistic. "At lock" can't be bet. With ${rows.length} rounds, treat differences under about ${Math.round(200*Math.sqrt(.25/rows.length))} points as noise.</div>`;
-  $('htMsg').textContent=`Done: ${rows.length} rounds rebuilt and matched to the contract. ${HT.note||''}`;
+function feedback(P,i,res){
+  P.append(el('div',`${res.score} / 25`,'score'));
+  res.checks.forEach(c=>{
+    const d=el('div',null,'chk'), left=el('span'); left.textContent=c.label;
+    if(c.work){ const w=el('div',null,'mute'); w.textContent=c.work; left.append(w); }
+    d.append(left, el('b',`${c.ok?'✓ '+c.pts:'✗ 0'} / ${c.pts}`, c.ok?'ok':'no')); P.append(d);
+  });
+  if(res.shorts) P.append(el('p',`Short circuits made: ${res.shorts}. Penalty: ${res.penalty} marks.`,'no'));
+  const t=TASKS[i];
+  P.append(el('p',`${t.s} batteries per series string and ${t.p} string(s) in parallel gives ${t.s*BATT_V} V and ${t.p*BATT_AH} Ah.`));
+  P.append(row(
+    btn('Show correct wiring',()=>setBench(t.n, reference(t.s,t.p))),
+    btn('Show my wiring',()=>setBench(t.n, res.wiring)),
+    btn(i+1<TASKS.length?'Next task':'See final grade',()=>{ test.i++; test.shorts=0; test.wires=[]; store.set(test); testView(); },'pri')
+  ));
 }
-async function htGo(run,show){HT.stop=false;$('htRun').disabled=$('htEnd').disabled=$('cwRun').disabled=true;$('htOut').textContent='';
-  try{HT.rows=await run(+$('htN').value);$('htCsv').disabled=!HT.rows.length;await show(HT.rows)}
-  catch(e){$('htMsg').textContent=e.message}
-  $('htRun').disabled=$('htEnd').disabled=$('cwRun').disabled=false;}
-$('htEnd').onclick=()=>htGo(runEnding,reportEnding);
-$('cwRun').onclick=()=>htGo(runCrowd,reportCrowd);
-$('htRun').onclick=()=>htGo(runHistory,report);
-$('htStop').onclick=()=>{HT.stop=true;$('htMsg').textContent='Stopping, then testing what has loaded…'};
-$('htCsv').onclick=()=>{if(!HT.rows.length)return;const c=Object.keys(HT.rows[0]).filter(k=>!['x','oid'].includes(k));
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[c.join(',')].concat(HT.rows.map(r=>c.map(k=>r[k]).join(','))).join('\n')],{type:'text/csv'}));
-  a.download='up60' in HT.rows[0]?'crowd.csv':'liveRes' in HT.rows[0]?'ending60.csv':'rounds.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+function report(P){
+  setLocked(true); setBench(4, reference(2,2));
+  const sc=total(), max=TASKS.length*25, pct=Math.round(sc/max*100);
+  const code=hash(test.name+'|'+test.results.map(r=>r.score).join(',')+'|bbl').toString(36).toUpperCase();
+  const text=['Battery Bank Lab result','Student: '+test.name, ...test.results.map((r,i)=>`${TASKS[i].title}: ${r.score}/25 (shorts: ${r.shorts})`), `Total: ${sc}/${max} = ${pct}% (${letter(pct)}) ${pct>=PASS_MARK?'PASS':'NOT YET PASSED'}`, 'Check code: '+code].join('\n');
+  P.append(el('h2','Final grade'), el('div',`${pct}% · ${letter(pct)}`,'score'), el('p',pct>=PASS_MARK?'Passed.':'Not yet passed. Review the Learn tab and try again with your instructor.', pct>=PASS_MARK?'ok':'no'));
+  const pre=el('pre'); pre.textContent=text; P.append(pre);
+  const copy=btn('Copy result',()=>{
+    const fail=()=>{ const r=document.createRange(); r.selectNodeContents(pre); const s=getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent='Selected, copy it now'; };
+    navigator.clipboard?navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',fail):fail();
+  },'pri');
+  let armed=false;
+  const again=btn('New student',()=>{ if(!armed){ armed=true; again.textContent='Confirm: erase this result'; return; }
+    test={name:'',i:0,results:[],shorts:0,wires:[]}; store.set(test); testView(); });
+  P.append(row(copy,again), el('p','Send this result to your instructor before starting a new student.','mute'));
+}
+
+/* ===== Mode switching ===== */
+function go(m){
+  mode=m; liveMeter=null;
+  [['mLearn','learn'],['mPractice','practice'],['mTest','test']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
+  ({learn, practice:practiceView, test:testView})[m]();
+}
+// Leaving a test in progress is blocked so answers cannot be looked up mid-task
+const guard=fn=>()=>{ if(mode==='test' && test.name && test.i<TASKS.length){ $('hint').textContent='Finish the test before opening Learn or Practice.'; return; } fn(); };
+$('mLearn').onclick=guard(()=>go('learn'));
+$('mPractice').onclick=guard(()=>go('practice'));
+$('mTest').onclick=()=>go('test');
+
+try{ if(!window.THREE) throw 0; initScene(); }
+catch(e){ scene=null; $('hint').textContent='The 3D bench could not start. Check your internet connection and that WebGL is enabled, then reload.'; }
+go(test.name && test.i<TASKS.length ? 'test' : 'learn');
 </script>
-<script id="caller">
-const C30KEY='pcs_calls60_v2';
-let calls=[];try{calls=JSON.parse(localStorage.getItem(C30KEY))||[]}catch(e){}
-const saveCalls=()=>{try{localStorage.setItem(C30KEY,JSON.stringify(calls.slice(-5000)))}catch(e){}};
-// Next-round "fade" pattern: after BNB has run up AND futures trade rich, lean DOWN (and the mirror for UP).
-// Found on 6,000 recorded rounds after much searching: 54.4% on 885 triggers. Experimental.
-const Fade={ref:null,at:0,loading:false,
-  quant(a,q){const s=[...a].sort((x,y)=>x-y);return s[Math.floor(q*(s.length-1))]},
-  // spot and fut: Maps of minute -> close
-  thresholds(spot,fut){const mv=[],bs=[];for(const [t,v] of spot){const o=spot.get(t-300),f=fut.get(t);if(o)mv.push(Math.log(v/o));if(f)bs.push(f/v-1)}
-    if(mv.length<1500||bs.length<1500)return null;mv.sort((a,b)=>a-b);bs.sort((a,b)=>a-b);return{mvLo:Fade.quant(mv,.25),mvHi:Fade.quant(mv,.75),bLo:Fade.quant(bs,.25),bHi:Fade.quant(bs,.75),mv,bs}},
-  rule(mv,basis,r){if(!r||!Number.isFinite(mv)||!Number.isFinite(basis))return null;return mv>r.mvHi&&basis>r.bHi?'DOWN':mv<r.mvLo&&basis<r.bLo?'UP':null},
-  // thresholds adapt to the last ~3.5 days of minutes
-  async refresh(){if(Fade.loading||Date.now()-Fade.at<1800000&&Fade.ref)return;Fade.loading=true;
-    try{const end=Math.floor(now()/60)*60-60,from=end-5000*60;
-      const [s,f]=await Promise.all([minuteCloses(SPOTK,from,end,1000,()=>false),minuteCloses(FUTK,from,end,1500,()=>false)]);
-      const r=Fade.thresholds(s,f);if(r){Fade.ref=r;Fade.at=Date.now()}}catch(e){}finally{Fade.loading=false}},
-  async read(){const t=Math.floor(now()),m=Math.floor(t/60)*60-60,q=(base,a)=>klines(base,a);
-    const [old,s,f]=await Promise.all([q(SPOTK,`?symbol=BNBUSDT&interval=1s&limit=2&startTime=${(t-307)*1000}`),
-      q(SPOTK,`?symbol=BNBUSDT&interval=1m&limit=1&startTime=${m*1000}`),q(FUTK,`?symbol=BNBUSDT&interval=1m&limit=1&startTime=${m*1000}`)]);
-    if(!old||!old.length||!s||!s.length||!f||!f.length)return null;
-    return{mv:Math.log(S.spot/+old[0][4]),basis:+f[0][4]/+s[0][4]-1};}
-};
-setTimeout(()=>Fade.refresh(),4000);setInterval(()=>Fade.refresh(),60000);
-let c30Busy=false;
-// Self-correction: a small logistic model that starts as "trust the simulation" and learns from scored calls
-const ENDKEY='pcs_end_w_v1';
-const Learner={identity:[0,1,0,0],hist:null,
-  x(p,zo,zs){const q=Math.max(0.01,Math.min(0.99,p)),k=v=>Math.max(-4,Math.min(4,v));return[1,Math.log(q/(1-q)),k(zo),k(zs)];},
-  // identical maths for the live call and the backtest
-  end(oracle,spot,gap,lock,sig5,rem){const est=spot/(1+gap),zo=Math.log(oracle/lock)/(sig5*Math.sqrt(rem/300)),zs=Math.log(est/lock)/(sig5*Math.sqrt(rem/300));
-    const p=Core.cdf(Math.log(est/lock)/(sig5*Math.sqrt(Math.max(rem-10,5)/300)));return{p,x:Learner.x(p,zo,zs)};},
-  p(w,x){return 1/(1+Math.exp(-w.reduce((a,b,i)=>a+b*x[i],0)));},
-  fit(list,prior=Learner.identity,strength=3,iters=300,lr=0.08){const w=prior.slice(),n=list.length;if(!n)return w;
-    for(let it=0;it<iters;it++){const g=[0,0,0,0];
-      for(const c of list){const e=Learner.p(w,c.x)-(c.liveRes==='UP'?1:0);for(let i=0;i<4;i++)g[i]+=e*c.x[i]}
-      for(let i=0;i<4;i++)w[i]-=lr*(g[i]+strength*(w[i]-prior[i]))/(n+strength);}
-    return w;}};
-try{const s=JSON.parse(localStorage.getItem(ENDKEY));if(s&&s.w&&s.w.length===4&&s.w.every(Number.isFinite))Learner.hist=s.w}catch(e){}
-const scored=()=>calls.filter(c=>c.warm&&c.x&&(c.liveRes==='UP'||c.liveRes==='DOWN'));
-async function call30(){
-  if(!S.next||!S.live){return}
-  const rem=S.next.lockTs-now();
-  $('c30Cd').textContent=rem>60?'Next call in '+cd(rem-60):rem>0?'Locks in '+cd(rem):'waiting…';
-  if(c30Busy||orcBusy||!fresh()||S.paused||!S.vs||rem>60||rem<50)return;
-  const epoch=S.next.epoch;if(calls.some(c=>c.epoch===epoch))return;
-  const warm=S.gaps.length>=40,liveEpoch=S.live.epoch;
-  c30Busy=true;orcBusy=true;
-  try{
-    const o=await runOracle(1500,['live']),L=o.live;if(!L||L.epoch!==liveEpoch)return;
-    const f=Learner.end(S.oracle,S.spot,typicalGap(),L.lock,S.sigma||0.0006,Math.max(L.rem,5)),x=f.x;
-    const past=scored(),hist=Learner.hist,learned=!!hist||past.length>=50;
-    const final=learned?Learner.p(Learner.fit(past.slice(-600),hist||Learner.identity,hist?200:3),x):L.p;
-    const pick=final>=0.5?'UP':'DOWN',conf=Math.max(final,1-final),strong=conf>=0.8&&warm;
-    calls.push({epoch,liveEpoch,p:final,raw:L.p,x,pick,warm,learned});saveCalls();
-    const at=new Date().toLocaleTimeString();
-    $('c30Live').innerHTML=`<div class="big ${strong?(pick==='UP'?'up':'dn'):'amb'}">${pick}</div><div><b>${strong?'CONFIDENT':'CLOSE CALL'}</b> • #${Number(liveEpoch)} • estimated ${pc(conf,0)} • called ${at}</div><div class="dim">${learned?'Corrected using '+(hist?'your history backtest plus ':'')+past.length+' live calls (simulation said '+pc(L.p,0)+' UP).':'No correction yet: run the 1-minute backtest below, or wait for 50 scored calls ('+past.length+' so far).'}</div>${warm?'':'<div class="amb">Still learning the Binance/Chainlink offset (needs about 2 minutes).</div>'}`;
-  }catch(e){}finally{c30Busy=false;orcBusy=false}
-}
-function renderScore(){
-  const line=(name,list)=>{const w=list.filter(x=>x[0]===x[1]).length,[lo,hi]=Core.wilson(w,list.length);
-    return `${name}: ${list.length?`${w}/${list.length} right (${pc(w/list.length,0)}, likely range ${pc(lo,0)}–${pc(hi,0)})`:'no scored calls yet'}`};
-  const L=calls.filter(c=>c.warm&&c.liveRes==='UP'||c.liveRes==='DOWN');
-  $('c30Score').innerHTML=[line('Ending round, all calls',L.map(c=>[c.pick,c.liveRes])),
-    line('Ending round, 80%+ calls',L.filter(c=>Math.max(c.p,1-c.p)>=0.8).map(c=>[c.pick,c.liveRes])),
-    (()=>{const l=L.filter(c=>c.learned);if(!l.length)return 'Self-correction: not active yet';
-      const br=k=>l.reduce((a,c)=>a+(c[k]-(c.liveRes==='UP'?1:0))**2,0)/l.length;
-      return `Error score on ${l.length} corrected calls (lower is better): corrected ${br('p').toFixed(3)} vs simulation alone ${br('raw').toFixed(3)}`})()].join('<br>');
-}
-async function settle30(){
-  let n=0;
-  for(const c of calls){if(n>=6)break;
-    try{
-      for(const [key,ep] of [['liveRes',c.liveEpoch],['res',c.epoch]]){
-        if(c[key]||ep>=S.epoch-1)continue;n++;const r=await getRound(ep);
-        if(r.called)c[key]=Core.outcome(r.lock,r.close);else if(now()>r.closeTs+S.buffer)c[key]='REFUND';}
-    }catch(e){}
-  }
-  saveCalls();renderScore();
-}
-// ---------- Next round: always a call, read from the betting pool, never SKIP
-const NXKEY='pcs_next_v1';
-let nexts=[];try{nexts=JSON.parse(localStorage.getItem(NXKEY))||[]}catch(e){}
-const saveNexts=()=>{try{localStorage.setItem(NXKEY,JSON.stringify(nexts.slice(-5000)))}catch(e){}};
-const Next={CP:[60,30,15,8],TIERS:['STRONG','MEDIUM','WEAK','COIN FLIP'],
-  // how often the pool's bigger side won in 5,988 recorded rounds, using the pools as they stood AT LOCK
-  past:{STRONG:0.626,MEDIUM:0.573,WEAK:0.532,'COIN FLIP':0.517},
-  rank(s,v){let lo=0,hi=s.length;while(lo<hi){const m=(lo+hi)>>1;if(s[m]<v)lo=m+1;else hi=m}return lo/s.length},
-  // price pattern for every round: lean against a recent run-up with rich futures
-  price(mv,basis,ref){if(!ref||!Number.isFinite(mv)||!Number.isFinite(basis))return null;
-    const k=(Next.rank(ref.mv,mv)+Next.rank(ref.bs,basis))/2;return{side:k<0.5?'UP':'DOWN',strong:Math.abs(k-0.5)>=0.22,fade:Fade.rule(mv,basis,ref)}},
-  decide(bull,bear,price){const total=bull+bear,share=total>0?Math.max(bull,bear)/total:0.5;
-    const crowd=bull>bear?'UP':bear>bull?'DOWN':null,p=price?price.side:null,pick=crowd||p;if(!pick)return null;
-    const tier=!crowd||share<0.55?'COIN FLIP':share>=0.6?'STRONG':p===crowd?'MEDIUM':'WEAK';
-    return{pick,tier,share,crowd,value:price&&price.fade&&crowd&&price.fade!==crowd?price.fade:null}}
-};
-let NX={epoch:0,price:null,reading:false,tried:0};
-function nextTick(){
-  const n=S.next;if(!n||S.fee===null)return;
-  if(NX.epoch!==n.epoch)NX={epoch:n.epoch,price:null,reading:false,tried:0};
-  const rem=n.lockTs-now(),st=NX;
-  if(rem<=61&&rem>44&&!st.price&&Fade.ref&&!st.reading&&Date.now()-st.tried>3000){st.reading=true;st.tried=Date.now();
-    Fade.read().then(s=>{if(s)st.price=Next.price(s.mv,s.basis,Fade.ref)}).catch(()=>{}).finally(()=>st.reading=false)}
-  const d=Next.decide(n.bull,n.bear,st.price);
-  if(d&&fresh()&&!S.paused)for(const t of Next.CP){
-    if(rem>t||rem<=t-4||(t===60&&st.reading&&rem>57))continue;
-    let rec=nexts.find(x=>x.epoch===n.epoch);if(!rec){rec={epoch:n.epoch,cp:{}};nexts.push(rec)}
-    if(!rec.cp[t]){rec.cp[t]={pick:d.pick,tier:d.tier,share:+d.share.toFixed(4),value:d.value};if(st.price)rec.price=st.price.side;saveNexts()}
-  }
-  renderNext(n,rem,d);
-}
-function renderNext(n,rem,d){
-  const el=$('c30Next');
-  if(!fresh()||S.paused){el.innerHTML=`<div class="amb">${S.paused?'Market is paused.':'Data is stale. Waiting to reconnect.'}</div>`;return}
-  if(!d){el.innerHTML=n.total>0?`Pools on #${Number(n.epoch)} are exactly even right now.`:`Waiting for the first bets on #${Number(n.epoch)}.`;return}
-  const stake=Math.max(0.001,+$('stake').value||0.01),pay=Core.payout(n.total,d.pick==='UP'?n.bull:n.bear,stake,S.fee),upShare=n.total?n.bull/n.total:0.5;
-  const price=NX.price?`${NX.price.side} (${NX.price.strong?'strong':'weak'})`:rem>60?'read at 1:00':Fade.ref?'not read this round':'loading, or futures data unavailable';
-  const when=rem<=0?'locked, final reading':rem>60?`early read, likely to change • locks in ${cd(rem)}`:`live • locks in ${cd(rem)}`;
-  const last=[...nexts].reverse().find(r=>r.epoch<n.epoch&&r.res&&r.cp[15]);
-  el.innerHTML=`<div class="big ${d.pick==='UP'?'up':'dn'}">${d.pick}</div>
-    <div><b>${d.tier}</b> • this setup was right ${pc(Next.past[d.tier],0)} in past rounds, judged on the pool at lock. Earlier readings are likely weaker.</div>
-    <div>Pool: <span class="up">UP ${pc(upShare,0)}</span> / <span class="dn">DOWN ${pc(1-upShare,0)}</span> of ${n.total.toFixed(2)} BNB</div>
-    <div>Price pattern: ${price}</div>
-    <div>${d.pick} pays ${pay.toFixed(2)}x now. The bigger side wins more often but pays less: following it lost about 6% per bet in past rounds.</div>
-    ${d.value?`<div class="amb"><b>Value spot: ${d.value}.</b> Smaller side, backed by the price pattern. Past: 51% right, +11% per bet, give or take 11%. Could be luck.</div>`:''}
-    <div class="dim">#${Number(n.epoch)} • ${when}</div>
-    ${last?`<div class="dim">Last settled: #${Number(last.epoch)} said ${last.cp[15].pick} at 15s, result ${last.res} ${last.res==='REFUND'?'':last.cp[15].pick===last.res?'✓':'✗'}</div>`:''}`;
-}
-function renderNextScore(){
-  const done=nexts.filter(r=>['UP','DOWN','HOUSE'].includes(r.res)&&Number.isFinite(r.total));
-  const row=(name,list)=>{const n=list.length,w=list.filter(([p,r])=>p===r.res).length,[lo,hi]=Core.wilson(w,n);
-    const ret=n?list.reduce((a,[p,r])=>a+Core.pnl(p,{result:r.res,total:r.total,bull:r.bull,bear:r.bear},0.01,0.0001,S.fee||0.03)/0.01,0)/n:0;
-    return `<tr><td>${name}</td><td>${n}</td><td>${n?pc(w/n,0):'—'}</td><td>${n?pc(lo,0)+'–'+pc(hi,0):'—'}</td><td class="${n?(ret>0?'up':'dn'):''}">${n?pc(ret):'—'}</td></tr>`};
-  const at=(t,f=()=>true)=>done.filter(r=>r.cp[t]&&f(r.cp[t])).map(r=>[r.cp[t].pick,r]);
-  $('nxScore').innerHTML=`<table><tr><th>Call</th><th>Rounds</th><th>Right</th><th>Likely range</th><th>Return/bet</th></tr>
-    ${Next.CP.map(t=>row(t+'s before lock',at(t))).join('')}${row('STRONG only, 15s',at(15,c=>c.tier==='STRONG'))}
-    ${row('Value spots, 15s',done.filter(r=>r.cp[15]&&r.cp[15].value).map(r=>[r.cp[15].value,r]))}
-    ${row('Price pattern alone',done.filter(r=>r.price).map(r=>[r.price,r]))}</table>
-    Return is after fee and gas. Wait for several hundred rounds before believing any row.`;
-}
-async function settleNext(){
-  let k=0;
-  for(const r of nexts){if(r.res||r.epoch>=S.epoch-1)continue;if(k++>=5)break;
-    try{const x=await getRound(r.epoch);
-      if(x.called)Object.assign(r,{res:Core.outcome(x.lock,x.close),total:x.total,bull:x.bull,bear:x.bear});else if(now()>x.closeTs+S.buffer)r.res='REFUND'}catch(e){}}
-  if(k){saveNexts();renderNextScore()}
-}
-// read the pool every second in the closing stretch
-let fastBusy=false;
-async function fastPool(){if(fastBusy||!S.next)return;const rem=S.next.lockTs-now();if(rem>20||rem<1)return;fastBusy=true;
-  try{const r=await getRound(S.next.epoch);if(S.next&&r.epoch===S.next.epoch)S.next=r}catch(e){}finally{fastBusy=false}}
-renderNextScore();setInterval(nextTick,500);setInterval(fastPool,1000);setInterval(settleNext,10000);
-renderScore();setInterval(call30,500);setInterval(settle30,11000);
-</script>
-<script id="sync">
-const PEERLIB='https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',SYKEY='pcs_sync_code',SLOTS=5;
-const Sync={peer:null,slot:0,pulling:false};
-const Merge={
-  int:v=>Number.isInteger(v)&&v>0,num:v=>typeof v==='number'&&Number.isFinite(v),prob:v=>Merge.num(v)&&v>=0&&v<=1,
-  side:v=>v==='UP'||v==='DOWN'?v:null,out:v=>['UP','DOWN','HOUSE','REFUND'].includes(v)?v:undefined,
-  // incoming records are rebuilt field by field, so nothing unexpected is stored or displayed
-  paper(r){const M=Merge;if(!r||!M.int(r.epoch)||!M.num(r.stake)||!M.num(r.gas)||!M.num(r.fee)||!r.picks)return null;
-    const o={epoch:r.epoch,stake:r.stake,gas:r.gas,fee:r.fee,picks:{mom:M.side(r.picks.mom),gap:M.side(r.picks.gap),pay:M.side(r.picks.pay)}},s=r.res;
-    if(s&&M.out(s.result))o.res=s.refund?{result:'REFUND',refund:true}:[s.total,s.bull,s.bear].every(M.num)?{result:s.result,total:s.total,bull:s.bull,bear:s.bear}:undefined;
-    return o;},
-  cal(r){const M=Merge;if(!r||!M.int(r.epoch)||!['live','next'].includes(r.kind)||!M.prob(r.p))return null;
-    const pm={};for(const m of MODELS)if(r.pm&&M.prob(r.pm[m]))pm[m]=r.pm[m];
-    const o={kind:r.kind,epoch:r.epoch,p:r.p,pm};if(M.out(r.res))o.res=r.res;return o;},
-  call(r){const M=Merge;if(!r||!M.int(r.epoch)||!M.int(r.liveEpoch)||!M.prob(r.p)||!M.side(r.pick))return null;
-    const o={epoch:r.epoch,liveEpoch:r.liveEpoch,p:r.p,raw:M.prob(r.raw)?r.raw:r.p,pick:r.pick,fade:M.side(r.fade),fadeSeen:r.fadeSeen===true,warm:r.warm===true,learned:r.learned===true};
-    if(Array.isArray(r.x)&&r.x.length===4&&r.x.every(M.num))o.x=r.x.slice();
-    for(const k of ['liveRes','res'])if(M.out(r[k]))o[k]=r[k];if(M.num(r.fadeRet))o.fadeRet=r.fadeRet;return o;},
-  next(r){const M=Merge;if(!r||!M.int(r.epoch)||!r.cp)return null;const o={epoch:r.epoch,cp:{}};
-    for(const t of Next.CP){const c=r.cp[t];if(c&&M.side(c.pick)&&Next.TIERS.includes(c.tier)&&M.prob(c.share))o.cp[t]={pick:c.pick,tier:c.tier,share:c.share,value:M.side(c.value)}}
-    if(M.side(r.price))o.price=r.price;
-    if(r.res==='REFUND')o.res=r.res;else if(M.out(r.res)&&[r.total,r.bull,r.bear].every(M.num))Object.assign(o,{res:r.res,total:r.total,bull:r.bull,bear:r.bear});
-    return o;},
-  nextInto(list,incoming){const at=new Map(list.map(r=>[r.epoch,r]));let added=0,filled=0;
-    for(const n of incoming){if(!n)continue;const o=at.get(n.epoch);
-      if(!o){list.push(n);at.set(n.epoch,n);added++;continue}
-      for(const t in n.cp)if(!o.cp[t]){o.cp[t]=n.cp[t];filled++}
-      if(!o.price&&n.price)o.price=n.price;
-      if(!o.res&&n.res){for(const k of ['res','total','bull','bear'])if(n[k]!==undefined)o[k]=n[k];filled++}}
-    list.sort((a,b)=>a.epoch-b.epoch);return{added,filled};},
-  // add missing rounds; for shared rounds only fill in missing results
-  into(list,incoming,key,results){const at=new Map(list.map((r,i)=>[key(r),i]));let added=0,filled=0;
-    for(const n of incoming){if(!n)continue;const k=key(n);
-      if(!at.has(k)){at.set(k,list.push(n)-1);added++;continue}
-      const i=at.get(k),old=list[i];
-      if(n.warm&&old.warm===false){list[i]=n;filled++;continue}
-      for(const f of results)if(old[f]===undefined&&n[f]!==undefined){old[f]=n[f];filled++}}
-    list.sort((a,b)=>a.epoch-b.epoch);return{added,filled};}
-};
-function readWeights(){try{return JSON.parse(localStorage.getItem(ENDKEY))}catch(e){return null}}
-function applyData(d){
-  let a=0,f=0;const add=r=>{a+=r.added;f+=r.filled};
-  if(d.t==='paper'){add(Merge.into(log,d.rows.map(Merge.paper),r=>r.epoch,['res']));save();render()}
-  if(d.t==='cal'){add(Merge.into(cal,d.rows.map(Merge.cal),r=>r.kind+r.epoch,['res']));saveCal();renderCal()}
-  if(d.t==='calls'){add(Merge.into(calls,d.rows.map(Merge.call),r=>r.epoch,['liveRes','res','fadeRet']));saveCalls();renderScore()}
-  if(d.t==='next'){add(Merge.nextInto(nexts,d.rows.map(Merge.next)));saveNexts();renderNextScore()}
-  if(d.t==='weights'){const w=d.w,mine=readWeights();
-    if(w&&Array.isArray(w.w)&&w.w.length===4&&w.w.every(Merge.num)&&Merge.num(w.last)&&(!mine||w.last>mine.last)){
-      Learner.hist=w.w.slice();try{localStorage.setItem(ENDKEY,JSON.stringify({w:w.w,n:+w.n||0,last:w.last}))}catch(e){}}}
-  return{a,f};
-}
-function sendAll(conn){
-  for(const [t,list] of [['paper',log],['cal',cal],['calls',calls],['next',nexts]]){const l=list.slice(-5000);
-    for(let i=0;i<l.length;i+=40)conn.send({t,rows:l.slice(i,i+40)});}
-  const w=readWeights();if(w)conn.send({t:'weights',w});
-  conn.send({t:'done'});
-}
-const syMsg=t=>$('syMsg').textContent=t;
-const loadLib=()=>window.Peer?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src=PEERLIB;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('Could not load the sync library.'))};document.head.appendChild(s)});
-const peerId=(code,i)=>`pcslab-${code}-${i}`;
-function disconnect(){if(Sync.peer){const p=Sync.peer;Sync.peer=null;p.destroy()}}
-function claim(code,i){return new Promise((res,rej)=>{
-  const p=new Peer(peerId(code,i),window.PEER_OPTS||{});let open=false;
-  p.on('open',()=>{open=true;res({p,i})});
-  p.on('error',e=>{if(open)return;p.destroy();if(e.type==='unavailable-id'&&i<SLOTS)claim(code,i+1).then(res,rej);else rej(new Error(e.type==='unavailable-id'?'All 5 device slots are in use.':'Could not reach the pairing server.'))});
-});}
-async function connectSync(){
-  const code=$('syCode').value.trim().toLowerCase();
-  if(!/^[a-z0-9]{16,40}$/.test(code)){syMsg('Use a code of 16 or more letters and numbers. Tap New code on your first device.');return}
-  disconnect();syMsg('Connecting…');
-  try{
-    await loadLib();const {p,i}=await claim(code,1);Sync.peer=p;Sync.slot=i;
-    p.on('connection',c=>c.on('data',d=>{if(d&&d.t==='pull')sendAll(c)}));
-    p.on('disconnected',()=>setTimeout(()=>{if(Sync.peer===p&&!p.destroyed)p.reconnect()},3000));
-    try{localStorage.setItem(SYKEY,code)}catch(e){}
-    syMsg(`Connected as device ${i}. Leave this page open so others can pull from it.`);pullAll();
-  }catch(e){syMsg(e.message)}
-}
-function pullOne(code,i){return new Promise(res=>{
-  const c=Sync.peer.connect(peerId(code,i),{reliable:true,serialization:'json'});let a=0,f=0,got=false,timer;
-  const end=ok=>{clearTimeout(timer);try{c.close()}catch(e){}res({ok,a,f})};
-  const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>end(false),8000)};arm();
-  c.on('open',()=>c.send({t:'pull'}));
-  c.on('data',d=>{arm();if(!d)return;if(d.t==='done')return end(true);if(d.t!=='weights'&&!Array.isArray(d.rows))return;const r=applyData(d);a+=r.a;f+=r.f});
-  c.on('error',()=>end(false));
-});}
-async function pullAll(){
-  if(!Sync.peer||Sync.pulling){if(!Sync.peer)syMsg('Connect first.');return}
-  Sync.pulling=true;syMsg('Looking for your other devices…');
-  const code=Sync.peer.id.split('-')[1],others=[...Array(SLOTS)].map((_,k)=>k+1).filter(i=>i!==Sync.slot);
-  const r=(await Promise.all(others.map(i=>pullOne(code,i)))).filter(x=>x.ok||x.a||x.f);
-  const a=r.reduce((s,x)=>s+x.a,0),f=r.reduce((s,x)=>s+x.f,0);
-  syMsg(r.length?`${new Date().toLocaleTimeString()}: pulled from ${r.length} device(s). ${a} new records, ${f} updates. You are device ${Sync.slot}.`:`${new Date().toLocaleTimeString()}: no other live device found. You are device ${Sync.slot}.`);
-  Sync.pulling=false;
-}
-$('syNew').onclick=()=>{if($('syCode').value&&!confirm('Replace the current code? Other devices will need the new one.'))return;
-  $('syCode').value=Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('')};
-$('syGo').onclick=connectSync;$('syPull').onclick=pullAll;
-$('syOff').onclick=()=>{disconnect();try{localStorage.removeItem(SYKEY)}catch(e){}syMsg('Disconnected.')};
-setInterval(()=>{if($('syAuto').checked&&Sync.peer&&!document.hidden)pullAll()},120000);
-try{const c=localStorage.getItem(SYKEY);if(c){$('syCode').value=c;connectSync()}}catch(e){}
-addEventListener('pagehide',disconnect);
-addEventListener('pageshow',e=>{if(e.persisted&&$('syCode').value)connectSync()});
-</script>
+
 </body>
 </html>

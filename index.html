@@ -76,13 +76,12 @@ pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;ove
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 /* ===== Settings you can edit ===== */
-const BATT_V = 12, BATT_AH = 100, SHORT_PENALTY = 5, PASS_MARK = 55;
-const LOADS = [1,2,3,4,6,8,9,12,18];   // load settings (ohms) the student can choose
+const BATT_V = 12, BATT_AH = 100, BATT_A = 5, SHORT_PENALTY = 5, PASS_MARK = 55;
 const TASKS = [
- {title:'Series', n:3, s:3, p:1, loads:[6,9,12,18], how:'Connect all 3 batteries in series.'},
- {title:'Parallel', n:3, s:1, p:3, loads:[1,2,4], how:'Connect all 3 batteries in parallel.'},
- {title:'Series-parallel', n:4, s:2, p:2, loads:[2,3,4,6], how:'Connect 2 series pairs in parallel.'},
- {title:'Series-parallel, 6 batteries', n:6, s:2, p:3, loads:[2,4,8], how:'Connect 3 series pairs in parallel.'}
+ {title:'Series', n:3, s:3, p:1, how:'Connect all 3 batteries in series.'},
+ {title:'Parallel', n:3, s:1, p:3, how:'Connect all 3 batteries in parallel.'},
+ {title:'Series-parallel', n:4, s:2, p:2, how:'Connect 2 series pairs in parallel.'},
+ {title:'Series-parallel, 6 batteries', n:6, s:2, p:3, how:'Connect 3 series pairs in parallel.'}
 ];
 
 /* ===== Circuit solver (ideal batteries and cables) ===== */
@@ -132,6 +131,23 @@ function solve(n, wires){
   res.balanced = res.ah>0 && count.every(c=>c===count[0]);
   return res;
 }
+// Current in each cable (positive = from first terminal to second), by nodal analysis
+function cableCurrents(n, wires, loadOhms){
+  const keys=[]; for(let i=0;i<n;i++) keys.push(i+'n',i+'p'); keys.push('On','Op');
+  const N=keys.length, ix=k=>keys.indexOf(k), G=keys.map(()=>Array(N+1).fill(0));
+  const link=(a,b,g)=>{ G[a][a]+=g; G[b][b]+=g; G[a][b]-=g; G[b][a]-=g; };
+  keys.forEach((k,i)=>G[i][i]+=1e-6);
+  wires.forEach(([a,b])=>link(ix(a),ix(b),1000));
+  for(let i=0;i<n;i++){ const a=ix(i+'n'), b=ix(i+'p'), g=20; link(a,b,g); G[b][N]+=BATT_V*g; G[a][N]-=BATT_V*g; }
+  link(ix('On'),ix('Op'),1/loadOhms);
+  for(let c=0;c<N;c++){
+    let p=c; for(let r=c+1;r<N;r++) if(Math.abs(G[r][c])>Math.abs(G[p][c])) p=r;
+    [G[c],G[p]]=[G[p],G[c]];
+    for(let r=0;r<N;r++) if(r!==c){ const f=G[r][c]/G[c][c]; for(let k=c;k<=N;k++) G[r][k]-=f*G[c][k]; }
+  }
+  const v=keys.map((k,i)=>G[i][N]/G[i][i]);
+  return wires.map(([a,b])=>1000*(v[ix(a)]-v[ix(b)]));
+}
 // Reference wiring: p strings of s batteries, output taken from opposite corners
 function reference(s,p){
   const w=[], id=(j,k)=> (s===2&&p===3) ? j+k*3 : j*s+k;
@@ -144,15 +160,14 @@ function reference(s,p){
 /* ===== App state ===== */
 const $ = id => document.getElementById(id);
 const store = {
-  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test-v3')); }catch(e){ return null; } },
-  set(v){ try{ localStorage.setItem('bbl-test-v3', JSON.stringify(v)); }catch(e){} }
+  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test-v4')); }catch(e){ return null; } },
+  set(v){ try{ localStorage.setItem('bbl-test-v4', JSON.stringify(v)); }catch(e){} }
 };
 let mode='learn', wires=[], count=2, selected=null, locked=false, wasShort=false;
 let practice={n:4}, lesson=0;
 let test = store.get() || {name:'', i:0, results:[], shorts:0, wires:[]};
 
 const hash = str => { let h=2166136261; for(const c of str){ h^=c.charCodeAt(0); h=Math.imul(h,16777619);} return h>>>0; };
-const loadFor = i => TASKS[i].loads[hash(test.name.trim().toLowerCase()+'|'+i) % TASKS[i].loads.length];
 const fmt = x => String(Math.round(x*100)/100);
 const el = (tag, html, cls) => { const e=document.createElement(tag); if(html!=null) e.innerHTML=html; if(cls) e.className=cls; return e; };
 const btn = (text, fn, cls) => { const b=el('button',null,cls); b.textContent=text; b.type='button'; b.onclick=fn; return b; };
@@ -160,7 +175,7 @@ const row = (...kids) => { const r=el('div',null,'row'); r.append(...kids); retu
 
 /* ===== 3D bench ===== */
 const view = $('view');
-let renderer, scene, camera, bench, cableGroup, sparks, ring, lcd, terminals={}, hits=[], needsDraw=true;
+let renderer, scene, camera, bench, cableGroup, sparks, ring, lcd, lamp, lampLight, curves=[], terminals={}, hits=[], needsDraw=true;
 const cam = {theta:0, phi:0.78, r:9, base:9};
 
 function canvasTex(w,h,draw){
@@ -216,7 +231,7 @@ function battery(i,x,z){
     c.fillStyle='#12181c'; c.fillRect(0,0,W,92); c.fillRect(0,H-58,W,58);
     c.textBaseline='middle'; c.fillStyle='#fff'; c.font='700 52px Arial'; c.fillText('BENCHCELL AGM',28,48);
     c.textAlign='right'; c.fillStyle='#f2b705'; c.fillText('B'+(i+1),W-28,48); c.textAlign='left';
-    c.fillStyle='#12181c'; c.font='700 170px Arial'; c.textAlign='center'; c.fillText(BATT_V+' V',W/2,214); c.textAlign='left';
+    c.fillStyle='#12181c'; c.font='700 124px Arial'; c.textAlign='center'; c.fillText(BATT_V+' V  '+BATT_A+' A',W/2,214); c.textAlign='left';
     c.fillStyle='#fff'; c.font='500 30px Arial'; c.fillText('SEALED LEAD-ACID  •  TRAINING UNIT',28,H-28);
   });
   const l=new THREE.Mesh(new THREE.PlaneGeometry(1.42,0.71), mat('#ffffff',0.45,0,{map:label}));
@@ -229,12 +244,15 @@ function battery(i,x,z){
 function outputBox(z){
   mesh(roundBox(2.5,0.42,0.85,0.08), mat('#c7ced2',0.38,0.55), 0,0.21,z, bench);
   const t=textPlane('LOAD / OUTPUT',1.1,0.17,'#12181c'); t.position.set(0,0.22,z+0.428); bench.add(t);
+  lamp=mesh(new THREE.SphereGeometry(0.14,32,20), mat('#8d8a80',0.15,0.1,{emissive:new THREE.Color(0x000000),emissiveIntensity:1.4}), 0,0.55,z-0.31, bench);
+  mesh(new THREE.CylinderGeometry(0.09,0.11,0.1,24), mat('#9aa2a7',0.3,0.9), 0,0.45,z-0.31, bench);
+  lampLight=new THREE.PointLight(0xffc233,0,3.5); lampLight.position.set(0,0.9,z-0.3); bench.add(lampLight);
   post(bench,'On',-0.85,0.42,z,false);
   post(bench,'Op',0.85,0.42,z,true);
   const c=document.createElement('canvas'); c.width=256; c.height=112;
   const tex=new THREE.CanvasTexture(c); tex.encoding=THREE.sRGBEncoding;
   const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.39), new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
-  screen.rotation.x=-Math.PI/2; screen.position.set(0,0.426,z); bench.add(screen);
+  screen.rotation.x=-Math.PI/2; screen.position.set(0,0.426,z+0.08); bench.add(screen);
   lcd={c,tex};
 }
 function setLCD(text){
@@ -274,14 +292,14 @@ function placeCamera(){
 }
 function drawCables(short){
   if(!scene) return;
-  dispose(cableGroup);
+  dispose(cableGroup); curves=[];
   wires.forEach(([a,b],i)=>{
     const A=terminals[a], B=terminals[b]; if(!A||!B) return;
     const dist=A.distanceTo(B), lift=0.28+dist*0.09+(i%4)*0.11;
     const side=new THREE.Vector3(-(B.z-A.z),0,B.x-A.x).normalize().multiplyScalar(((i%3)-1)*0.16);
     const p1=A.clone().lerp(B,0.18).add(side); p1.y=Math.max(A.y,B.y)+lift;
     const p2=A.clone().lerp(B,0.82).add(side); p2.y=p1.y;
-    const curve=new THREE.CubicBezierCurve3(A,p1,p2,B);
+    const curve=new THREE.CubicBezierCurve3(A,p1,p2,B); curves[i]=curve;
     const isPos = a.endsWith('p') && b.endsWith('p'), isNeg = a.endsWith('n') && b.endsWith('n');
     const colour = isPos?'#cf2519' : isNeg?'#17191b' : '#e07b12';
     const m=mat(colour,0.35,0.05, short?{emissive:new THREE.Color('#ff2200'),emissiveIntensity:0.5}:{});
@@ -325,21 +343,48 @@ function initScene(){
   ring=new THREE.Mesh(new THREE.TorusGeometry(0.24,0.035,10,40), new THREE.MeshBasicMaterial({color:0xffd21f}));
   ring.rotation.x=Math.PI/2; ring.visible=false; scene.add(ring);
   const sg=new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(180),3));
-  sparks=new THREE.Points(sg, new THREE.PointsMaterial({color:0xffcc33,size:0.09})); sparks.visible=false; scene.add(sparks);
+  sparks=new THREE.Points(sg, new THREE.PointsMaterial({color:0xff7a00,size:0.18})); sparks.visible=false; scene.add(sparks);
   const resize=()=>{ const w=view.clientWidth,h=view.clientHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); fitCamera(); };
   new ResizeObserver(resize).observe(view); resize();
   bindPointer();
-  let sparkEnd=0;
-  sparks.userData.start=at=>{ const p=sg.attributes.position.array; sparks.userData.v=[];
-    for(let i=0;i<60;i++){ p.set([at.x,at.y,at.z],i*3); sparks.userData.v.push([(Math.random()-.5)*.09,Math.random()*.09,(Math.random()-.5)*.09]); }
-    sparks.visible=true; sparkEnd=performance.now()+900; };
+  const sp=sg.attributes.position.array, vel=[]; let sparkEnd=0, nextArc=0, arcs=[];
+  const burst=at=>{ for(let i=0;i<60;i++){ sp.set([at.x,at.y,at.z],i*3); vel[i]=[(Math.random()-.5)*.09,Math.random()*.09,(Math.random()-.5)*.09]; } sparks.visible=true; sparkEnd=performance.now()+550; };
+  const arcLight=new THREE.PointLight(0xff8a1f,0,3); scene.add(arcLight);
+  // jagged starburst so a fault is obvious on a small screen
+  const star=canvasTex(256,256,(g)=>{
+    const glow=g.createRadialGradient(128,128,4,128,128,125); glow.addColorStop(0,'rgba(255,255,255,1)'); glow.addColorStop(0.2,'rgba(255,225,60,1)'); glow.addColorStop(0.55,'rgba(255,110,0,.55)'); glow.addColorStop(1,'rgba(255,60,0,0)');
+    g.fillStyle=glow; g.fillRect(0,0,256,256);
+    g.strokeStyle='#ffe14a'; g.lineWidth=7; g.lineJoin='miter';
+    for(let i=0;i<11;i++){ const a=i/11*Math.PI*2, r=i%2?120:85; g.beginPath(); g.moveTo(128,128); g.lineTo(128+Math.cos(a+0.2)*r*0.55,128+Math.sin(a+0.2)*r*0.55); g.lineTo(128+Math.cos(a)*r,128+Math.sin(a)*r); g.stroke(); }
+  });
+  const flare=new THREE.Sprite(new THREE.SpriteMaterial({map:star,transparent:true,depthTest:false,toneMapped:false})); flare.visible=false; scene.add(flare);
+  sparks.userData.arc=points=>{ arcs=points; nextArc=0; if(!points.length){ sparks.visible=false; flare.visible=false; arcLight.intensity=0; } needsDraw=true; };
+  const dots=[], dotGroup=new THREE.Group(); scene.add(dotGroup);
+  const dotGeo=new THREE.SphereGeometry(0.07,12,10), dotMat=new THREE.MeshBasicMaterial({color:0x35e0ff, toneMapped:false});
+  sparks.userData.current=list=>{
+    dotGroup.clear(); dots.length=0;
+    list.forEach((amps,w)=>{
+      if(Math.abs(amps)<0.2 || !curves[w]) return;
+      const num=Math.max(3,Math.round(curves[w].getLength()*3));
+      for(let k=0;k<num;k++){ const m=new THREE.Mesh(dotGeo,dotMat); dotGroup.add(m); dots.push({m,c:curves[w],t:k/num,dir:Math.sign(amps),amps:Math.abs(amps)}); }
+    });
+    needsDraw=true;
+  };
+  let prev=performance.now();
   (function loop(){
     requestAnimationFrame(loop);
+    const now=performance.now(), dt=Math.min(0.05,(now-prev)/1000); prev=now;
+    if(dots.length){
+      dots.forEach(d=>{ d.t=(d.t+d.dir*dt*(0.15+d.amps*0.025)/d.c.getLength()*3+1)%1; d.m.position.copy(d.c.getPoint(d.t)); d.m.position.y+=0.03; });
+      needsDraw=true;
+    }
+    if(arcs.length && now>nextArc){ const at=arcs[Math.floor(Math.random()*arcs.length)]; burst(at); arcLight.position.copy(at); flare.position.copy(at); nextArc=now+650; }
     if(sparks.visible){
-      const p=sg.attributes.position.array;
-      sparks.userData.v.forEach((v,i)=>{ v[1]-=0.004; for(let k=0;k<3;k++) p[i*3+k]+=v[k]; });
+      vel.forEach((v,i)=>{ v[1]-=0.004; for(let k=0;k<3;k++) sp[i*3+k]+=v[k]; });
       sg.attributes.position.needsUpdate=true; needsDraw=true;
-      if(performance.now()>sparkEnd) sparks.visible=false;
+      arcLight.intensity=arcs.length?Math.random()*3:0;
+      flare.visible=arcs.length>0; flare.scale.setScalar(0.6+Math.random()*0.7); flare.material.rotation=Math.random()*6.28;
+      if(now>sparkEnd){ sparks.visible=false; flare.visible=false; arcLight.intensity=0; }
     }
     if(needsDraw){ needsDraw=false; renderer.render(scene,camera); }
   })();
@@ -381,19 +426,32 @@ function tapTerminal(k){
 }
 
 /* ===== Reacting to wiring changes ===== */
+// 'ok' = current flows, 'wrong' = sparks, 'open' = not finished yet
+function verdict(r){
+  if(r.short || r.reversed) return 'wrong';
+  if(!r.volts || r.used<count) return 'open';
+  const t = mode==='test' && test.name ? TASKS[test.i] : null;
+  const right = t ? r.volts===t.s*BATT_V && r.ah===t.p*BATT_AH && r.balanced : r.balanced;
+  return right ? 'ok' : 'wrong';
+}
+const bankAmps = r => r.ah/BATT_AH*BATT_A;
 let liveMeter=null;
 function changed(lastKey){
-  const r=solve(count,wires);
-  drawCables(r.short); select(null);
-  $('alarm').hidden=!r.short;
-  if(r.short){
-    $('alarm').textContent='SHORT CIRCUIT. On a real bank this arcs and can burst a battery. Remove the faulty cable.';
-    if(!wasShort){
-      if(sparks && lastKey) sparks.userData.start(terminals[lastKey]);
-      if(mode==='test' && !locked) test.shorts++;
-    }
-  }
+  const r=solve(count,wires), v=verdict(r);
+  drawCables(v==='wrong'); select(null);
+  const msg = r.short ? 'SHORT CIRCUIT. On a real bank this arcs and can burst a battery. Remove the faulty cable.'
+    : r.reversed ? 'WRONG POLARITY. The output positive and negative are swapped.'
+    : v==='wrong' ? 'WRONG CONNECTION. Check how the batteries are joined.' : '';
+  $('alarm').hidden=!msg; $('alarm').textContent=msg;
+  if(r.short && !wasShort && mode==='test' && !locked) test.shorts++;
   wasShort=r.short;
+  if(scene){
+    let at = v==='wrong' ? wires.flatMap(w=>w).map(k=>terminals[k]).filter(Boolean) : [];
+    if(v==='wrong' && lastKey) at=[terminals[lastKey]];
+    sparks.userData.arc(at);
+    sparks.userData.current(v==='ok' ? cableCurrents(count,wires,r.volts/bankAmps(r)) : []);
+    if(lamp){ lamp.material.emissive.setHex(v==='ok'?0xff9d00:0x000000); lampLight.intensity=v==='ok'?1.6:0; }
+  }
   setLCD(r.short?'FAULT': r.volts==null?'--.- V': r.volts.toFixed(1)+' V');
   if(liveMeter) liveMeter(r);
   if(mode==='test' && !locked){ test.wires=wires; store.set(test); }
@@ -412,14 +470,14 @@ $('reset').onclick=()=>fitCamera();
 /* ===== Learn ===== */
 const LESSONS=[
  {name:'Series', s:3,p:1, rule:'Join the positive of one battery to the negative of the next.',
-  f:['Voltage adds: 12 + 12 + 12 = 36 V','Load current: I = 36 V ÷ 12 Ω = 3 A','Each battery carries the full 3 A'],
-  why:'There is only one path, so the same current flows through every battery while their voltages add up.'},
+  f:['Volts add: 12 + 12 + 12 = 36 V','Amps stay the same: 5 A'],
+  why:'There is only one path, so the voltage adds up but the current does not.'},
  {name:'Parallel', s:1,p:3, rule:'Join all the positives together and all the negatives together.',
-  f:['Voltage stays the same: 12 V','Load current: I = 12 V ÷ 2 Ω = 6 A','Each battery supplies 6 A ÷ 3 = 2 A'],
-  why:'There are three paths, so the batteries share the current. The voltage does not add.'},
+  f:['Volts stay the same: 12 V','Amps add: 5 + 5 + 5 = 15 A'],
+  why:'Each battery gives its own path, so the current adds up but the voltage does not.'},
  {name:'Series-parallel', s:2,p:2, rule:'Make equal series pairs first, then join the pairs in parallel.',
-  f:['Each pair: 12 + 12 = 24 V','Load current: I = 24 V ÷ 4 Ω = 6 A','Each pair supplies 6 A ÷ 2 = 3 A'],
-  why:'Series raises the voltage and parallel shares the current. Both batteries in a pair carry that pair\'s current.'}
+  f:['Volts: 12 + 12 = 24 V','Amps: 2 pairs × 5 A = 10 A'],
+  why:'Series raises the voltage and parallel raises the current.'}
 ];
 function learn(){
   const P=$('panel'); P.innerHTML=''; setLocked(true);
@@ -429,10 +487,8 @@ function learn(){
   P.append(row(...LESSONS.map((l,i)=>{ const b=btn(l.name,()=>{lesson=i;learn();}); b.setAttribute('aria-pressed',i===lesson); return b; })));
   P.append(el('p',`<b>${L.rule}</b>`), el('p',L.why));
   L.f.forEach(t=>P.append(el('div',t,'f')));
-  P.append(el('h3','Ohm\'s law'));
-  P.append(el('div','Current (A) = Voltage (V) ÷ Resistance (Ω)','f'));
-  P.append(el('p','Voltage is the push, measured in volts. Current is the flow, measured in amps. Resistance is how much the load holds the flow back, measured in ohms.','mute'));
-  P.append(el('p','Red cables join positive to positive, black join negative to negative, and orange join opposite terminals.','mute'));
+  P.append(el('p',`In this lab every battery is ${BATT_V} V and supplies ${BATT_A} A. On a real boat the current also depends on the equipment connected.`,'mute'));
+  P.append(el('p','Blue dots show conventional current, leaving positive and returning to negative. Sparks mean the connection is wrong.','mute'));
   P.append(el('h3','Safety'));
   P.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, and never join the + of a battery or series bank straight to its own −.','mute'));
 }
@@ -440,46 +496,35 @@ function learn(){
 /* ===== Practice ===== */
 function practiceView(){
   const P=$('panel'); P.innerHTML=''; setLocked(false);
-  P.append(el('h2','Free practice'), el('p','Wire any arrangement and watch the readings change. Nothing is graded here.'));
+  P.append(el('h2','Free practice'), el('p','Wire any arrangement. A good bank lets current flow and a wrong one sparks. Nothing is graded here.'));
   const sel=el('select'); sel.id='nSel'; sel.setAttribute('aria-label','Number of batteries');
   [2,3,4,6].forEach(n=>{ const o=el('option',n+' batteries'); o.value=n; o.selected=n===practice.n; sel.append(o); });
-  const meter=el('div',null,'meter'), status=el('p'), watts=el('input');
-  watts.type='number'; watts.id='ohms'; watts.value=4; watts.min=0.5;
-  const q=el('div',null,'q'); q.append(el('label','Load resistance (Ω)'),watts);
-  P.append(sel,meter,status,q);
+  const meter=el('div',null,'meter two'), status=el('p');
+  P.append(sel,meter,status);
   liveMeter=r=>{
-    const v=r.volts, ok=v!=null && v!==0 && !r.short;
-    const R=+watts.value, flows=ok && !r.reversed && r.ah>0 && R>0, amps=flows?v/R:0;
-    const each=flows && r.balanced ? amps/(r.ah/BATT_AH) : null;
-    meter.innerHTML=`<div><small>Voltage</small>${ok?v+' V':'--'}</div><div><small>Load current</small>${flows?fmt(amps)+' A':'--'}</div><div><small>Per battery</small>${each!=null?fmt(each)+' A':'--'}</div>`;
-    let s='Connect both output studs to the bank to get a reading.', c='';
-    if(r.short){ s='Short circuit.'; c='no'; }
-    else if(r.reversed){ s='Reverse polarity: output + is on the negative side. This damages equipment.'; c='no'; }
-    else if(ok){
-      if(r.used<count){ s=`Working, but ${count-r.used} battery(ies) are not part of the bank.`; c='no'; }
-      else if(!r.balanced){ s='Unbalanced bank: the series stages hold different numbers of batteries.'; c='no'; }
-      else { const ns=v/BATT_V, np=r.ah/BATT_AH; s=`Good bank: ${ns} in series × ${np} in parallel (${ns}S${np}P).`; c='ok'; }
-    }
-    status.textContent=s; status.className=c;
+    const v=verdict(r), ok=v==='ok';
+    meter.innerHTML=`<div><small>Volts</small>${!r.short&&r.volts!=null?r.volts+' V':'--'}</div><div><small>Amps</small>${ok?bankAmps(r)+' A':'0 A'}</div>`;
+    status.textContent = ok ? `Current is flowing: ${r.volts/BATT_V} in series × ${r.ah/BATT_AH} in parallel.`
+      : v==='wrong' ? 'Wrong connection.' : `Not finished. Connect every battery and both output studs (${r.used} of ${count} in the circuit).`;
+    status.className=ok?'ok':v==='wrong'?'no':'';
   };
-  watts.oninput=()=>liveMeter(solve(count,wires));
   sel.onchange=()=>{ practice.n=+sel.value; setBench(practice.n); };
   setBench(practice.n);
 }
 
 /* ===== Test ===== */
-const targetAmps = i => TASKS[i].s*BATT_V/loadFor(i);
-function grade(i, ohms, wiring, shorts){
+const targetAmps = i => TASKS[i].p*BATT_A;
+function grade(i, wiring, shorts){
   const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V, A=targetAmps(i);
-  const good=!r.short && !r.reversed && r.volts!=null && r.volts>0;
-  const amps=good && ohms>0 && r.ah>0 ? r.volts/ohms : 0;
+  const good=!r.short && !r.reversed && r.volts>0, all=good && r.used===t.n && r.balanced;
+  const amps=all?bankAmps(r):0;
   const checks=[
-    {label:t.how+(good&&r.used<t.n?` (only ${r.used} of ${t.n} used)`:''), pts:10, ok:good&&r.volts===V&&r.ah===t.p*BATT_AH&&r.used===t.n&&r.balanced},
-    {label:`Output ${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:8, ok:good&&r.volts===V},
-    {label:`Load current ${fmt(A)} A (yours: ${fmt(amps)} A)`, pts:7, ok:good&&r.volts===V&&Math.abs(amps-A)<0.01}
+    {label:t.how+(good&&r.used<t.n?` (only ${r.used} of ${t.n} used)`:''), pts:10, ok:all&&r.volts===V&&r.ah===t.p*BATT_AH},
+    {label:`Output ${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:8, ok:all&&r.volts===V},
+    {label:`Current ${A} A (yours: ${amps} A)`, pts:7, ok:all&&amps===A}
   ];
   const raw=checks.reduce((s,c)=>s+(c.ok?c.pts:0),0), penalty=Math.min(raw, Math.min(shorts,2)*SHORT_PENALTY);
-  return {checks, penalty, shorts, score:raw-penalty, wiring, ohms};
+  return {checks, penalty, shorts, score:raw-penalty, wiring};
 }
 const total=()=>test.results.reduce((s,r)=>s+r.score,0);
 const letter=p=>p>=85?'A':p>=70?'B':p>=PASS_MARK?'C':p>=40?'D':'F';
@@ -488,7 +533,7 @@ function testView(){
   const P=$('panel'); P.innerHTML=''; liveMeter=null;
   if(!test.name){
     setLocked(true); setBench(4);
-    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Wire each job to the target voltage and current: 10 marks for the connection, 8 for voltage and 7 for current. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Use the meter to check your work. Each task can be submitted once.`));
+    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Wire each job to reach the target voltage and current: 10 marks for the connection, 8 for voltage and 7 for current. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Each battery supplies ${BATT_A} A. Current flows when the wiring is right and sparks when it is wrong. Each task can be submitted once.`));
     const name=el('input'); name.id='sname'; name.placeholder='Full name or student ID'; name.setAttribute('aria-label','Full name or student ID');
     const err=el('p','', 'no');
     P.append(name, row(btn('Start test',()=>{ if(name.value.trim().length<2){ err.textContent='Enter your name or ID to start.'; return; }
@@ -503,25 +548,23 @@ function testView(){
   P.querySelector('#who').textContent=test.name;
   P.append(el('p',t.how));
   const goal=el('div',null,'meter two');
-  goal.innerHTML=`<div><small>Target voltage</small>${t.s*BATT_V} V</div><div><small>Target current</small>${fmt(targetAmps(i))} A</div>`;
+  goal.innerHTML=`<div><small>Target voltage</small>${t.s*BATT_V} V</div><div><small>Target current</small>${targetAmps(i)} A</div>`;
   P.append(goal);
   if(done) return feedback(P,i,done);
-  const sel=el('select'); sel.id='load';
-  [0,...LOADS].forEach(v=>{ const o=el('option',v?v+' Ω':'Choose a load'); o.value=v; o.selected=v===(test.ohms||0); sel.append(o); });
-  const q=el('div',null,'q'), lab=el('label','Load setting'); lab.htmlFor='load'; q.append(lab,sel);
-  const meter=el('div',null,'meter two');
+  P.append(el('p',`Each battery is ${BATT_V} V, ${BATT_A} A.`,'mute'));
+  const meter=el('div',null,'meter two'), status=el('p');
   liveMeter=r=>{
-    const ok=!r.short && r.volts!=null, flows=ok && r.volts>0 && r.ah>0 && +sel.value>0;
-    meter.innerHTML=`<div><small>Meter: volts</small>${ok?r.volts+' V':'--'}</div><div><small>Meter: amps</small>${flows?fmt(r.volts/+sel.value)+' A':'--'}</div>`;
+    const v=verdict(r);
+    meter.innerHTML=`<div><small>Meter: volts</small>${!r.short&&r.volts!=null?r.volts+' V':'--'}</div><div><small>Meter: amps</small>${v==='ok'?bankAmps(r)+' A':'0 A'}</div>`;
+    status.textContent=v==='ok'?'Current is flowing.':v==='wrong'?'Wrong connection.':'Circuit not finished.'; status.className=v==='ok'?'ok':v==='wrong'?'no':'mute';
   };
-  sel.onchange=()=>{ test.ohms=+sel.value; store.set(test); liveMeter(solve(count,wires)); };
   liveMeter(solve(count,wires));
   const warn=el('p','','mute'); let armed=false;
   const sub=btn('Submit task',()=>{
     if(!armed){ armed=true; sub.textContent='Confirm submit'; warn.textContent='You cannot change this task after confirming.'; return; }
-    test.results[i]=grade(i, +sel.value, wires, test.shorts); store.set(test); testView(); $('panel').scrollIntoView({block:'nearest'});
+    test.results[i]=grade(i, wires, test.shorts); store.set(test); testView(); $('panel').scrollIntoView({block:'nearest'});
   },'pri');
-  P.append(q,meter,row(sub),warn);
+  P.append(meter,status,row(sub),warn);
 }
 function feedback(P,i,res){
   P.append(el('div',`${res.score} / 25`,'score'));
@@ -532,11 +575,11 @@ function feedback(P,i,res){
   });
   if(res.shorts) P.append(el('p',`Short circuits made: ${res.shorts}. Penalty: ${res.penalty} marks.`,'no'));
   const t=TASKS[i];
-  P.append(el('p',`Answer: ${t.how} Set the load to ${loadFor(i)} Ω, so ${t.s*BATT_V} V ÷ ${loadFor(i)} Ω = ${fmt(targetAmps(i))} A.`));
+  P.append(el('p',`Answer: ${t.how} That gives ${t.s*BATT_V} V and ${t.p} × ${BATT_A} A = ${targetAmps(i)} A.`));
   P.append(row(
     btn('Show correct wiring',()=>setBench(t.n, reference(t.s,t.p))),
     btn('Show my wiring',()=>setBench(t.n, res.wiring)),
-    btn(i+1<TASKS.length?'Next task':'See final grade',()=>{ test.i++; test.ohms=0; test.shorts=0; test.wires=[]; store.set(test); testView(); },'pri')
+    btn(i+1<TASKS.length?'Next task':'See final grade',()=>{ test.i++; test.shorts=0; test.wires=[]; store.set(test); testView(); },'pri')
   ));
 }
 function report(P){

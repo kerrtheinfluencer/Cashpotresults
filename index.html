@@ -73,16 +73,16 @@ pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;ove
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 /* ===== Settings you can edit ===== */
-const BATT_V = 12, BATT_AH = 100, DOD = 0.5, SHORT_PENALTY = 5, PASS_MARK = 55;
+const BATT_V = 12, BATT_AH = 100, SHORT_PENALTY = 5, PASS_MARK = 55;
 const TASKS = [
- {title:'Series bank', n:3, s:3, p:1, loads:[360,450,600,720],
-  brief:'Wire all 3 batteries in series and connect the bank to the output studs.'},
- {title:'Parallel bank', n:3, s:1, p:3, loads:[240,360,480,600],
-  brief:'Wire all 3 batteries in parallel and connect the bank to the output studs.'},
- {title:'Series-parallel bank', n:4, s:2, p:2, loads:[480,600,720,960],
-  brief:'Wire 4 batteries as 2 series strings of 2, with the strings in parallel, and connect the output studs.'},
- {title:'Design challenge', n:6, s:2, p:3, loads:[600,720,900,1200], design:true,
-  brief:'A boat needs a 24 V, 300 Ah bank. Use all 6 batteries. Work out the arrangement yourself, wire it and connect the output studs.'}
+ {title:'Series', n:3, s:3, p:1, loads:[6,9,12,18],
+  brief:'Wire all 3 batteries in series, then connect the bank to the output studs.'},
+ {title:'Parallel', n:3, s:1, p:3, loads:[1,2,4],
+  brief:'Wire all 3 batteries in parallel, then connect the bank to the output studs.'},
+ {title:'Series-parallel', n:4, s:2, p:2, loads:[2,3,4,6],
+  brief:'Make 2 pairs of batteries in series, join the pairs in parallel, then connect the output studs.'},
+ {title:'Challenge', n:6, s:2, p:3, loads:[2,4,8],
+  brief:'Use all 6 batteries to make a 24 V bank. Work out the arrangement yourself, then connect the output studs.'}
 ];
 
 /* ===== Circuit solver (ideal batteries and cables) ===== */
@@ -144,8 +144,8 @@ function reference(s,p){
 /* ===== App state ===== */
 const $ = id => document.getElementById(id);
 const store = {
-  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test')); }catch(e){ return null; } },
-  set(v){ try{ localStorage.setItem('bbl-test', JSON.stringify(v)); }catch(e){} }
+  get(){ try{ return JSON.parse(localStorage.getItem('bbl-test-v2')); }catch(e){ return null; } },
+  set(v){ try{ localStorage.setItem('bbl-test-v2', JSON.stringify(v)); }catch(e){} }
 };
 let mode='learn', wires=[], count=2, selected=null, locked=false, wasShort=false;
 let practice={n:4}, lesson=0;
@@ -216,9 +216,8 @@ function battery(i,x,z){
     c.fillStyle='#12181c'; c.fillRect(0,0,W,92); c.fillRect(0,H-58,W,58);
     c.textBaseline='middle'; c.fillStyle='#fff'; c.font='700 52px Arial'; c.fillText('BENCHCELL AGM',28,48);
     c.textAlign='right'; c.fillStyle='#f2b705'; c.fillText('B'+(i+1),W-28,48); c.textAlign='left';
-    c.fillStyle='#12181c'; c.font='700 150px Arial'; c.fillText(BATT_V+'V',28,200);
-    c.font='700 86px Arial'; c.fillText(BATT_AH+'Ah',420,212);
-    c.fillStyle='#fff'; c.font='500 30px Arial'; c.fillText('SEALED LEAD-ACID  •  DEEP CYCLE  •  TRAINING UNIT',28,H-28);
+    c.fillStyle='#12181c'; c.font='700 170px Arial'; c.textAlign='center'; c.fillText(BATT_V+' V',W/2,214); c.textAlign='left';
+    c.fillStyle='#fff'; c.font='500 30px Arial'; c.fillText('SEALED LEAD-ACID  •  TRAINING UNIT',28,H-28);
   });
   const l=new THREE.Mesh(new THREE.PlaneGeometry(1.42,0.71), mat('#ffffff',0.45,0,{map:label}));
   l.position.set(x,0.52,z+0.527); g.add(l);
@@ -413,31 +412,30 @@ $('reset').onclick=()=>fitCamera();
 
 /* ===== Learn ===== */
 const LESSONS=[
- {name:'Series', s:3,p:1, rule:'Positive of one battery goes to negative of the next.',
-  f:['V bank = 12 + 12 + 12 = 36 V','Ah bank = 100 Ah (does not add)','Energy = 36 × 100 = 3,600 Wh'],
-  why:'The same current passes through every battery, so their voltages stack. Use series when the equipment needs a higher voltage. A weak battery limits the whole string.'},
- {name:'Parallel', s:1,p:3, rule:'All positives joined together, all negatives joined together.',
-  f:['V bank = 12 V (does not add)','Ah bank = 100 + 100 + 100 = 300 Ah','Energy = 12 × 300 = 3,600 Wh'],
-  why:'Each battery supplies a share of the current, so capacity adds. Use parallel for longer run time at the same voltage. Join only batteries of the same voltage, type and charge level.'},
- {name:'Series-parallel', s:2,p:2, rule:'Build equal series strings first, then connect the strings in parallel.',
-  f:['V bank = 2 in series × 12 = 24 V','Ah bank = 2 strings × 100 = 200 Ah','Energy = 24 × 200 = 4,800 Wh'],
-  why:'This raises both voltage and capacity. Every string must have the same number of batteries, otherwise the strings fight each other.'}
+ {name:'Series', s:3,p:1, rule:'Join the positive of one battery to the negative of the next.',
+  f:['Voltage adds: 12 + 12 + 12 = 36 V','Load current: I = 36 V ÷ 12 Ω = 3 A','Each battery carries the full 3 A'],
+  why:'There is only one path, so the same current flows through every battery while their voltages add up.'},
+ {name:'Parallel', s:1,p:3, rule:'Join all the positives together and all the negatives together.',
+  f:['Voltage stays the same: 12 V','Load current: I = 12 V ÷ 2 Ω = 6 A','Each battery supplies 6 A ÷ 3 = 2 A'],
+  why:'There are three paths, so the batteries share the current. The voltage does not add.'},
+ {name:'Series-parallel', s:2,p:2, rule:'Make equal series pairs first, then join the pairs in parallel.',
+  f:['Each pair: 12 + 12 = 24 V','Load current: I = 24 V ÷ 4 Ω = 6 A','Each pair supplies 6 A ÷ 2 = 3 A'],
+  why:'Series raises the voltage and parallel shares the current. Both batteries in a pair carry that pair\'s current.'}
 ];
 function learn(){
   const P=$('panel'); P.innerHTML=''; setLocked(true);
   const L=LESSONS[lesson];
   setBench(L.s*L.p, reference(L.s,L.p));
-  P.append(el('h2','How battery banks work'));
+  P.append(el('h2','Voltage and current'));
   P.append(row(...LESSONS.map((l,i)=>{ const b=btn(l.name,()=>{lesson=i;learn();}); b.setAttribute('aria-pressed',i===lesson); return b; })));
   P.append(el('p',`<b>${L.rule}</b>`), el('p',L.why));
   L.f.forEach(t=>P.append(el('div',t,'f')));
-  P.append(el('h3','Running the load'));
-  P.append(el('div','Current I (A) = Power P (W) ÷ Voltage V','f'));
-  P.append(el('div',`Run time (h) = V × Ah × ${DOD} ÷ P`,'f'));
-  P.append(el('p',`The ${DOD} means only ${DOD*100}% of a lead-acid battery is used, to protect its life. Current per battery = load current ÷ number of strings. These figures ignore cable, inverter and Peukert losses, so real run time is shorter.`,'mute'));
-  P.append(el('p','On the bench, red cables join positive to positive, black join negative to negative, and orange join opposite terminals. Taking the output from opposite ends of a parallel bank helps the batteries share the load.','mute'));
-  P.append(el('h3','Bench safety'));
-  P.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, fit a fuse close to the bank positive, and never bridge + to − of one battery or one string.','mute'));
+  P.append(el('h3','Ohm\'s law'));
+  P.append(el('div','Current (A) = Voltage (V) ÷ Resistance (Ω)','f'));
+  P.append(el('p','Voltage is the push, measured in volts. Current is the flow, measured in amps. Resistance is how much the load holds the flow back, measured in ohms.','mute'));
+  P.append(el('p','Red cables join positive to positive, black join negative to negative, and orange join opposite terminals.','mute'));
+  P.append(el('h3','Safety'));
+  P.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, and never join the + of a battery or series bank straight to its own −.','mute'));
 }
 
 /* ===== Practice ===== */
@@ -446,13 +444,15 @@ function practiceView(){
   P.append(el('h2','Free practice'), el('p','Wire any arrangement and watch the readings change. Nothing is graded here.'));
   const sel=el('select'); sel.id='nSel'; sel.setAttribute('aria-label','Number of batteries');
   [2,3,4,6].forEach(n=>{ const o=el('option',n+' batteries'); o.value=n; o.selected=n===practice.n; sel.append(o); });
-  const meter=el('div',null,'meter'), status=el('p'), watts=el('input'), run=el('p',null,'mute');
-  watts.type='number'; watts.id='watts'; watts.value=600; watts.min=1;
-  const q=el('div',null,'q'); q.append(el('label','Test load (W)'),watts);
-  P.append(sel,meter,status,q,run);
+  const meter=el('div',null,'meter'), status=el('p'), watts=el('input');
+  watts.type='number'; watts.id='ohms'; watts.value=4; watts.min=0.5;
+  const q=el('div',null,'q'); q.append(el('label','Load resistance (Ω)'),watts);
+  P.append(sel,meter,status,q);
   liveMeter=r=>{
     const v=r.volts, ok=v!=null && v!==0 && !r.short;
-    meter.innerHTML=`<div><small>Voltage</small>${ok?v+' V':'--'}</div><div><small>Capacity</small>${ok?r.ah+' Ah':'--'}</div><div><small>Energy</small>${ok?fmt(Math.abs(v)*r.ah/1000)+' kWh':'--'}</div>`;
+    const R=+watts.value, flows=ok && !r.reversed && r.ah>0 && R>0, amps=flows?v/R:0;
+    const each=flows && r.balanced ? amps/(r.ah/BATT_AH) : null;
+    meter.innerHTML=`<div><small>Voltage</small>${ok?v+' V':'--'}</div><div><small>Load current</small>${flows?fmt(amps)+' A':'--'}</div><div><small>Per battery</small>${each!=null?fmt(each)+' A':'--'}</div>`;
     let s='Connect both output studs to the bank to get a reading.', c='';
     if(r.short){ s='Short circuit.'; c='no'; }
     else if(r.reversed){ s='Reverse polarity: output + is on the negative side. This damages equipment.'; c='no'; }
@@ -462,8 +462,6 @@ function practiceView(){
       else { const ns=v/BATT_V, np=r.ah/BATT_AH; s=`Good bank: ${ns} in series × ${np} in parallel (${ns}S${np}P).`; c='ok'; }
     }
     status.textContent=s; status.className=c;
-    const w=+watts.value;
-    run.textContent = ok && !r.reversed && r.ah && w>0 ? `Load current ${fmt(w/v)} A. Run time about ${fmt(v*r.ah*DOD/w)} h at ${DOD*100}% discharge.` : '';
   };
   watts.oninput=()=>liveMeter(solve(count,wires));
   sel.onchange=()=>{ practice.n=+sel.value; setBench(practice.n); };
@@ -472,29 +470,20 @@ function practiceView(){
 
 /* ===== Test ===== */
 function questions(i){
-  const t=TASKS[i], P=loadFor(i), V=t.s*BATT_V, Ah=t.p*BATT_AH, I=P/V, kWh=V*Ah/1000, h=V*Ah*DOD/P;
-  const energy={q:'Stored energy (kWh)', a:kWh, w:`${V} V × ${Ah} Ah ÷ 1000 = ${fmt(kWh)} kWh`};
-  const amps={q:`Current drawn by the ${P} W load (A)`, a:I, w:`${P} W ÷ ${V} V = ${fmt(I)} A`};
-  const time={q:`Run time at ${DOD*100}% discharge (hours)`, a:h, w:`${V} × ${Ah} × ${DOD} ÷ ${P} = ${fmt(h)} h`};
-  const first = t.design ? [
-    {q:'Batteries in series in each string', a:t.s, w:`${V} V ÷ ${BATT_V} V = ${t.s}`, pts:2},
-    {q:'Number of parallel strings', a:t.p, w:`${Ah} Ah ÷ ${BATT_AH} Ah = ${t.p}`, pts:2}
-  ] : [
-    {q:'Bank voltage (V)', a:V, w:`${t.s} in series × ${BATT_V} V = ${V} V`, pts:2},
-    {q:'Bank capacity (Ah)', a:Ah, w:`${t.p} in parallel × ${BATT_AH} Ah = ${Ah} Ah`, pts:2}
+  const t=TASKS[i], R=loadFor(i), V=t.s*BATT_V, I=V/R;
+  return [
+    {q:'Bank voltage (V)', a:V, w:`${t.s} in series × ${BATT_V} V = ${V} V`, pts:4},
+    {q:`Current through the ${R} Ω load (A)`, a:I, w:`${V} V ÷ ${R} Ω = ${fmt(I)} A`, pts:4},
+    {q:'Current through each battery (A)', a:I/t.p, w:`${fmt(I)} A ÷ ${t.p} parallel path(s) = ${fmt(I/t.p)} A`, pts:4}
   ];
-  const rest=[energy,amps,time];
-  if(i===2){ rest.forEach((x,k)=>x.pts=k<2?2:3); rest.splice(2,0,{q:'Current supplied by each battery (A)', a:I/t.p, w:`${fmt(I)} A ÷ ${t.p} strings = ${fmt(I/t.p)} A`, pts:2}); }
-  else rest.forEach(x=>x.pts=3);
-  return [...first,...rest];
 }
 const isRight=(given,a)=>given!=='' && Math.abs(Number(given)-a)<=Math.max(0.05, a*0.02);
 function grade(i, answers, wiring, shorts){
-  const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V, Ah=t.p*BATT_AH;
+  const t=TASKS[i], r=solve(t.n,wiring), V=t.s*BATT_V;
   const good=!r.short && !r.reversed;
   const checks=[
-    {label:`Output reads +${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:5, ok:good&&r.volts===V},
-    {label:`Capacity is ${Ah} Ah (yours: ${good?r.ah:0} Ah)`, pts:4, ok:good&&r.volts===V&&r.ah===Ah},
+    {label:`Output reads +${V} V${r.short?' (short circuit)':r.reversed?' (reverse polarity)':r.volts==null?' (output not connected)':' (yours: '+r.volts+' V)'}`, pts:6, ok:good&&r.volts===V},
+    {label:`Current is shared over ${t.p} parallel path(s)`, pts:4, ok:good&&r.volts===V&&r.ah===t.p*BATT_AH},
     {label:`All ${t.n} batteries used and balanced`, pts:3, ok:good&&r.used===t.n&&r.balanced}
   ];
   questions(i).forEach((q,k)=>checks.push({label:q.q+': '+(answers[k]===''?'no answer':'you wrote '+Number(answers[k])), pts:q.pts, ok:isRight(answers[k],q.a), work:q.w}));
@@ -508,7 +497,7 @@ function testView(){
   const P=$('panel'); P.innerHTML=''; liveMeter=null;
   if(!test.name){
     setLocked(true); setBench(4);
-    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Each task gives 12 marks for wiring and 13 for calculations. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Meter readings are hidden until you submit, and each task can be submitted once.`));
+    P.append(el('h2','Graded test'), el('p',`${TASKS.length} tasks, 25 marks each. Each task gives 13 marks for wiring and 12 for voltage and current answers. Every short circuit costs ${SHORT_PENALTY} marks (at most ${SHORT_PENALTY*2} per task). Meter readings are hidden until you submit, and each task can be submitted once.`));
     const name=el('input'); name.id='sname'; name.placeholder='Full name or student ID'; name.setAttribute('aria-label','Full name or student ID');
     const err=el('p','', 'no');
     P.append(name, row(btn('Start test',()=>{ if(name.value.trim().length<2){ err.textContent='Enter your name or ID to start.'; return; }
@@ -522,7 +511,7 @@ function testView(){
   P.append(el('p',`Task ${i+1} of ${TASKS.length} for <span id="who"></span>`,'mute'), el('h2',t.title), el('p',t.brief));
   P.querySelector('#who').textContent=test.name;
   if(done) return feedback(P,i,done);
-  P.append(el('p',`Batteries are ${BATT_V} V, ${BATT_AH} Ah. Load on this bank: <b>${loadFor(i)} W</b>. Round answers to 2 decimal places.`));
+  P.append(el('p',`Each battery is ${BATT_V} V. The load on this bank is <b>${loadFor(i)} Ω</b>.`));
   const inputs=questions(i).map((q,k)=>{
     const d=el('div',null,'q'), lab=el('label',`${q.q} <span class="mute">[${q.pts}]</span>`), inp=el('input');
     inp.type='number'; inp.step='any'; inp.inputMode='decimal'; inp.id=`a${i}_${k}`; lab.htmlFor=inp.id; d.append(lab,inp); P.append(d); return inp;
@@ -543,7 +532,7 @@ function feedback(P,i,res){
   });
   if(res.shorts) P.append(el('p',`Short circuits made: ${res.shorts}. Penalty: ${res.penalty} marks.`,'no'));
   const t=TASKS[i];
-  P.append(el('p',`${t.s} batteries per series string and ${t.p} string(s) in parallel gives ${t.s*BATT_V} V and ${t.p*BATT_AH} Ah.`));
+  P.append(el('p',`${t.s} batteries per series string and ${t.p} string(s) in parallel gives ${t.s*BATT_V} V with ${t.p} path(s) for the current.`));
   P.append(row(
     btn('Show correct wiring',()=>setBench(t.n, reference(t.s,t.p))),
     btn('Show my wiring',()=>setBench(t.n, res.wiring)),

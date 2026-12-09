@@ -44,26 +44,49 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px
 .chips{gap:5px}.chips button{padding:5px 10px;font-size:13px}.info{background:var(--bg);border-radius:6px;padding:8px 10px}
 #view{height:clamp(420px,calc(100vh - 190px),720px)}
 @media(max-width:820px){#view{height:52vh;height:52svh}#view.tall{height:70vh;height:70svh}}
+header{align-items:center;justify-content:space-between;gap:8px 16px}.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tabs{display:flex;gap:6px}
+#look::before,#sys::before{content:"View";flex:0 0 auto;min-width:56px;font:700 11px Barlow,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+#sys::before{content:"Zoom to"}
+#tip{display:none}
+@media(max-width:820px){
+ body{padding-block:0 20px}
+ header{display:block;position:sticky;top:0;z-index:20;background:var(--bg);padding-block:8px 6px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+ .top{justify-content:space-between;flex-wrap:nowrap;margin-bottom:6px}h1{font-size:22px}.top .btn{padding:5px 10px;font-size:13px;white-space:nowrap}
+ .tabs{display:grid;grid-template-columns:repeat(5,auto);gap:3px;justify-content:space-between}
+ .tabs button{padding:8px 4px;font-size:12.5px;white-space:nowrap;min-height:40px}
+ main{gap:10px}.stage{gap:8px}
+ #view{height:46svh;scroll-margin-top:96px}#view.tall{height:58svh}
+ #view.narrow #labels button{font-size:10.5px;padding:1px 4px;letter-spacing:0}
+ #look::before,#sys::before{display:none}
+ #look,#sys{gap:5px;flex-wrap:nowrap}
+ #look button,#sys button{flex:1 1 auto;padding:8px 4px;font-size:12.5px;white-space:nowrap}
+ .stage>.row:not(.chips){display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px}
+ .stage>.row:not(.chips) button{padding:8px 4px;font-size:13px;white-space:nowrap}
+ .stage label{grid-template-columns:84px minmax(0,1fr);font-size:13px}
+ #tip.on{display:block;position:absolute;left:8px;right:8px;bottom:8px;background:var(--panel);border:1px solid var(--line);border-left:4px solid #e07800;border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.18);max-height:38%;overflow:auto}
+ .panel{padding:14px;gap:10px}h2{font-size:20px}h3{font-size:16px;margin-top:4px}
+ .panel .chips{gap:6px}.panel .chips button{padding:7px 11px}
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>Boat Engine Lab</h1>
-  <div class="row">
-    <a class="btn" href="index.html">← Batteries</a>
+  <div class="top"><h1>Boat Engine Lab</h1><a class="btn" href="index.html">&larr; Batteries</a></div>
+  <nav class="tabs" aria-label="Lab sections">
     <button id="t4" aria-pressed="true">4-stroke</button>
     <button id="t2" aria-pressed="false">2-stroke</button>
     <button id="tO" aria-pressed="false">Outboard</button>
     <button id="tF" aria-pressed="false">Fault finding</button>
     <button id="tQ" aria-pressed="false">Quiz</button>
-  </div>
+  </nav>
 </header>
 <main>
   <section class="stage">
-    <div id="view"><svg id="leads" aria-hidden="true"></svg><div id="labels"></div><div id="badge">Loading…</div></div>
+    <div id="view"><svg id="leads" aria-hidden="true"></svg><div id="labels"></div><div id="badge">Loading…</div><div id="tip" role="status"></div></div>
     <div class="row chips" id="look" hidden><button data-v="cut">Cutaway</button><button data-v="full">Complete engine</button><button data-v="xray">X-ray</button></div>
     <div class="row chips" id="sys" hidden><button data-v="all">All parts</button><button data-v="P">Powerhead</button><button data-v="F">Fuel &amp; spark</button><button data-v="C">Cooling</button><button data-v="D">Drive</button></div>
-    <div class="row"><button id="play">Pause</button><button id="step">Next stroke</button><button id="cam">Reset camera</button><button id="lab">Hide labels</button></div>
+    <div class="row"><button id="play">Pause</button><button id="step">Next stroke</button><button id="cam">Reset view</button><button id="lab">Hide labels</button></div>
     <label>Speed<input id="speed" type="range" min="10" max="360" value="90"></label>
     <label id="angleRow">Crank angle<input id="angle" type="range" min="0" max="719" value="0"></label>
   </section>
@@ -649,6 +672,7 @@ function pose(e,a,two,time){
 /* ---- Camera framing ---- */
 const VIEWS={'4':{x:0,y:1.5,h:5.2,w:3.5,t:0.14},'2':{x:0.1,y:1.15,h:4.7,w:3.7,t:0.14}};
 const SYS={all:{x:-0.12,y:1.4,h:5.6,w:3.3},P:{x:-0.05,y:3.15,h:1.9,w:2.1},F:{x:0,y:3.06,h:1.9,w:2.2},C:{x:0.15,y:1.85,h:3.9,w:2.5},D:{x:-0.35,y:1.05,h:4.1,w:3.1}};
+const KEY=new Set(['Cowling','Flywheel','Cylinder block','Pistons','Crankshaft','Fuel filter','Water pump','Driveshaft','Gears and clutch','Gearcase','Propeller','Skeg','Tiller handle','Transom clamp']);
 let sys='all', look='cut', labelsOn=true, picked=[], onPick=null, labelSet=[];
 const isOut=()=>mode==='O'||mode==='F';
 const viewBox=()=>isOut()?SYS[sys]:VIEWS[mode==='2'?'2':'4'];
@@ -661,7 +685,7 @@ function fit(){
   if(!camera) return;
   const el_=$('view'), W=el_.clientWidth, H=el_.clientHeight; if(!W||!H) return;
   const narrow=W<520; el_.classList.toggle('narrow',narrow); labelSet.forEach(it=>it.w=0);
-  const col=labelsOn&&!(mode==='F'&&narrow)?(narrow?68:128):0;
+  const col=labelsOn&&!(mode==='F'&&narrow)?(narrow?84:128):0;
   const v=viewBox(), t=Math.tan(rad(camera.fov/2));
   cam.base=Math.max(v.h/(2*t), (narrow&&isOut()?v.w*0.86:v.w)*H/(2*t*(W-2*col)))+0.4; cam.r=cam.base; cam.t=isOut()?0.26:v.t; cam.p=1.42; place();
 }
@@ -684,6 +708,7 @@ function pick(name){
   if(isOut()&&out) picked=out.highlight(name);
   labelSet.forEach(it=>{ const on=picked.includes(it.a.key); it.btn.classList.toggle('sel',on); it.g.classList.toggle('sel',on); if(on) $('leads').append(it.g); });
   if(onPick) onPick(name);
+  if(name&&innerWidth<=820){ const r=$('view').getBoundingClientRect(); if(r.top<90||r.bottom>innerHeight) $('view').scrollIntoView({behavior:'smooth',block:'start'}); }
 }
 const proj=new THREE.Vector3();
 function drawLabels(){
@@ -692,7 +717,7 @@ function drawLabels(){
   const screen=p=>{ proj.copy(p).project(camera); return [(proj.x+1)/2*W,(1-proj.y)/2*H]; };
   labelSet.forEach(it=>{
     const a=it.a;
-    const show=!!(labelsOn && (!isOut() || ((sys==='all'||a.sys.includes(sys)) && (look!=='full'||a.ext))) && !(mode==='F'&&narrow&&!picked.includes(a.key)));
+    const show=!!(labelsOn && (!isOut() || ((sys==='all'||a.sys.includes(sys)) && (look!=='full'||a.ext))) && !(mode==='F'&&narrow&&!picked.includes(a.key)) && !(narrow&&mode==='O'&&sys==='all'&&!KEY.has(a.key)&&!picked.includes(a.key)));
     if(it.btn.hidden===show){ it.btn.hidden=!show; it.g.style.display=show?'':'none'; }
     if(!show) return;
     if(!it.w){ it.w=it.btn.offsetWidth; it.h=it.btn.offsetHeight; it.key=''; }
@@ -810,7 +835,7 @@ function outboardPanel(){
   P.append(el('p','A generic 3-cylinder four-stroke tiller outboard for teaching, shown running in slow motion. It is not a copy of any maker\'s engine, and layouts differ between makes.','mute'));
   onPick=name=>{
     Object.entries(buttons).forEach(([k,b])=>b.setAttribute('aria-pressed',k===name));
-    if(text[name]) info.innerHTML=`<b>${name}.</b> ${text[name]}`;
+    if(text[name]){ info.innerHTML=`<b>${name}.</b> ${text[name]}`; const t=$('tip'); t.innerHTML=`<b>${name}.</b> ${text[name]}`; t.classList.add('on'); }
   };
 }
 
@@ -949,7 +974,7 @@ function syncChips(){
   [['look',look],['sys',sys]].forEach(([id,val])=>[...$(id).children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===val)));
 }
 function go(m){
-  mode=m; sys='all'; look='cut'; picked=[]; onPick=null;
+  mode=m; sys='all'; look='cut'; picked=[]; onPick=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
   [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
   if(scene){ eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'; out.setView('cut'); out.highlight(null); }
   const eng=m==='4'||m==='2';

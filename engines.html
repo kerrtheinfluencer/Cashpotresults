@@ -72,7 +72,7 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
 </head>
 <body>
 <header>
-  <div class="top"><h1>Boat Engine Lab</h1><a class="btn" href="index.html">&larr; Batteries</a></div>
+  <div class="top"><h1>Boat Engine Lab</h1><a class="btn" href="index.html">&larr; Home</a></div>
   <nav class="tabs" aria-label="Lab sections">
     <button id="t4" aria-pressed="true">4-stroke</button>
     <button id="t2" aria-pressed="false">2-stroke</button>
@@ -1117,7 +1117,7 @@ $('cam').onclick=fit;
 $('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
 try{ if(!window.THREE) throw 0; init(); }
 catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }
-go('4'); setPlay(playing);
+go(({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); setPlay(playing);
 let prev=0, spin=0, time=0;
 requestAnimationFrame(function loop(now){
   requestAnimationFrame(loop);

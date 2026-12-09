@@ -888,10 +888,35 @@ function assemblyPanel(){
     P.append(el('h2','Service order'), el('p','Tap the steps in the order you would do them. A right step locks in and lights up its part on the model. A wrong step costs marks.'),
       el('p',`<b>Test:</b> ${JOBS.length} jobs, 10 marks each, minus 2 for every wrong tap. Reasons are shown at the end.`));
     P.append(button(asm&&asm.i<JOBS.length?'Resume test':'Start graded test',()=>{ if(!asm||asm.i>=JOBS.length) asm={i:0,scores:[],cur:null,log:[]}; testStep(); }));
-    P.append(el('h3','Practice one job'));
+    P.append(el('h3','Practice one job, or watch it done'));
     const box=el('div',null,'opts');
-    JOBS.forEach(j=>box.append(button(j.title,()=>run(j,fresh(j),false,menu))));
+    JOBS.forEach(j=>{ const r=el('div',null,'row'); const b=button(j.title,()=>run(j,fresh(j),false,menu)); b.style.flex='1 1 0'; b.style.textAlign='left'; r.append(b,button('▶ Watch',()=>watch(j))); box.append(r); });
     P.append(box, el('p','Training sequences only. Follow the engine maker\'s service manual for your engine.','mute'));
+  }
+  let wt=0;
+  function watch(j){
+    const my=++wt; P.innerHTML=''; if(out) out.restoreAll();
+    const apply=a=>out&&out.detach(a.slice(1),a[0]==='-');
+    (j.start||[]).forEach(apply);
+    const cap=el('p',null,'info'), bar=el('div',null,'mute');
+    const stop=button('Stop',()=>{ wt++; menu(); });
+    P.append(el('p','Watch','mute'),el('h2',j.title),bar,cap,stop);
+    const live_=()=>my===wt&&mode==='A';
+    let k=0;
+    const next=()=>{
+      if(!live_()) return;
+      if(k<j.steps.length){
+        const [t,part,why,acts]=j.steps[k];
+        bar.textContent=`Step ${k+1} of ${j.steps.length}`; cap.innerHTML=`<b>${t}</b><br>${why}`;
+        pick(part); (acts||[]).forEach(apply); k++; setTimeout(next,3200);
+      } else {
+        bar.textContent='Done'; cap.innerHTML='<b>Now put it back together.</b><br>Work in the reverse order, and follow the torque values in the manual.';
+        pick(null); setTimeout(()=>{ if(!live_()) return; if(out) out.restoreAll(); (j.start||[]).forEach(apply);
+          stop.textContent='Back to job list'; stop.onclick=()=>{ wt++; menu(); };
+          P.append(button('Watch again',()=>watch(j))); },2500);
+      }
+    };
+    setTimeout(next,400);
   }
   function testStep(){
     if(asm.i>=JOBS.length) return result();

@@ -638,8 +638,16 @@ function outboard(){
     });
     edges.visible=v==='cut'; decals.visible=v==='full'; inside.forEach(p=>p.visible=v!=='full');
   };
+  /* parts that can be taken off for the teardown tasks */
+  const OFF={'Cowling':[0,1.9],'Spark plugs':[0,0.8],'Timing belt':[-1.4,0.6],'Cylinder head':[1.3,0.4],'Pistons':[1.3,-0.6],'Gearcase':[0,-0.9],'Shift rod':[-1.2,0.3],'Water pump':[1.3,-0.3],'Propeller':[1.4,0],'Oil sump':[-1.4,-0.2],'Oil filter':[1.2,-0.3],'Fuel filter':[-1.3,0.3],'Kill switch':[-1.3,0.8],'Gear shift':[-1.2,-0.3]};
+  const LINK={'Gearcase':['Gears and clutch','Propeller','Skeg','Anode','Trim tab','Anti-ventilation plate','Water intake'],'Pistons':['Connecting rods']};
+  Object.values(parts).forEach(r=>{ r.cur=new THREE.Vector3(); r.tgt=new THREE.Vector3(); });
+  anchors.forEach(a=>{ const r=parts[a.key]; if(!r) return; const base=a.live; a.live=()=>{ const p=base?base():a.pos; return p.clone().add(r.cur); }; });
+  const detach=(name,on)=>{ const o=OFF[name]; if(!o) return; [name,...(LINK[name]||[])].forEach(k=>{ const r=parts[k]; if(r) r.tgt.set(on?o[0]:0,on?o[1]:0,0); }); };
+  const restoreAll=()=>Object.values(parts).forEach(r=>r.tgt.set(0,0,0));
+  const settle=()=>Object.values(parts).forEach(r=>{ if(r.cur.distanceToSquared(r.tgt)<1e-6){ if(r.cur.distanceToSquared(r.tgt)>0){ r.cur.copy(r.tgt); r.groups.forEach(p=>p.position.copy(r.cur)); } return; } r.cur.lerp(r.tgt,0.12); r.groups.forEach(p=>p.position.copy(r.cur)); });
   update(0,0); setView('cut');
-  return {g,anchors,update,highlight,setView};
+  return {g,anchors,update:(d,t)=>{ update(d,t); settle(); },highlight,setView,detach,restoreAll};
 }
 function pose(e,a,two,time){
   const pin=pinY(a);
@@ -843,39 +851,40 @@ function outboardPanel(){
 /* ---- Teardown and service order tasks ---- */
 const JOBS=[
  {title:'Strip the top end', intro:'The cylinder head must come off for a top-end inspection. Put the steps in the right order.',
-  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first: nothing can start or spark while you work.'],
-         ['Remove the cowling','Cowling','The cover must come off to reach anything inside.'],
-         ['Take out the spark plugs','Spark plugs','Plugs come out first so the engine turns freely and the head is not held by them.'],
-         ['Release the timing belt','Timing belt','The belt drives the camshaft, so it must be free before the head lifts.'],
-         ['Unbolt and lift off the cylinder head','Cylinder head','Loosen the bolts in the maker\'s sequence, then lift the head straight up.'],
-         ['Remove the pistons and connecting rods','Pistons','The head is off, so the pistons are now reachable from above.']]},
+  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first: nothing can start or spark while you work.',['-Kill switch']],
+         ['Remove the cowling','Cowling','The cover must come off to reach anything inside.',['-Cowling']],
+         ['Take out the spark plugs','Spark plugs','Plugs come out first so the engine turns freely and the head is not held by them.',['-Spark plugs']],
+         ['Release the timing belt','Timing belt','The belt drives the camshaft, so it must be free before the head lifts.',['-Timing belt']],
+         ['Unbolt and lift off the cylinder head','Cylinder head','Loosen the bolts in the maker\'s sequence, then lift the head straight up.',['-Cylinder head']],
+         ['Remove the pistons and connecting rods','Pistons','The head is off, so the pistons are now reachable from above.',['-Pistons']]]},
  {title:'Change the water pump impeller', intro:'Overheating with a weak tell-tale stream often means a worn impeller. Put the steps in order.',
-  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.'],
-         ['Put the engine in neutral and disconnect the shift rod','Shift rod','The gearcase cannot drop while the shift rod is still connected.'],
-         ['Unbolt and lower the gearcase','Gearcase','The pump sits on top of the gearcase, so it must come off first.'],
-         ['Open the pump housing and fit a new impeller','Water pump','The impeller is the rubber part that wears out. Turn it only in the running direction.'],
-         ['Refit the gearcase and reconnect the shift rod','Gearcase','Reassemble in reverse order and check the shift linkage.'],
-         ['Run the engine in water and check the tell-tale stream','Tell-tale','A strong steady stream proves the new impeller is pumping.']]},
+  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.',['-Kill switch']],
+         ['Put the engine in neutral and disconnect the shift rod','Shift rod','The gearcase cannot drop while the shift rod is still connected.',['-Shift rod']],
+         ['Unbolt and lower the gearcase','Gearcase','The pump sits on top of the gearcase, so it must come off first.',['-Gearcase']],
+         ['Open the pump housing and fit a new impeller','Water pump','The impeller is the rubber part that wears out. Turn it only in the running direction.',['-Water pump']],
+         ['Refit the gearcase and reconnect the shift rod','Gearcase','Reassemble in reverse order and check the shift linkage.',['+Gearcase','+Water pump','+Shift rod']],
+         ['Run the engine in water and check the tell-tale stream','Tell-tale','A strong steady stream proves the new impeller is pumping.',[]]]},
  {title:'Routine service', intro:'A yearly service on the outboard. Put the steps in a sensible working order.',
-  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.'],
-         ['Remove the cowling','Cowling','Everything in this service is under the cover.'],
-         ['Drain the oil from the sump','Oil sump','Drain while warm, before fitting the new filter, so the old oil does not run back in.'],
-         ['Replace the oil filter','Oil filter','Change the filter with the oil.'],
-         ['Replace the spark plugs','Spark plugs','Plugs wear and foul. Set the gap to the manual.'],
-         ['Replace the fuel filter','Fuel filter','Do it last, with the cowling still open, then check for leaks as the system fills.']]},
- {title:'Fit the propeller', intro:'Fit a propeller safely. Put the steps in order.',
-  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','A turning prop can start the engine. Make it impossible first.'],
-         ['Put the engine in neutral','Gear shift','Neutral lets the shaft turn freely, and stops drive when you move it.'],
-         ['Slide the thrust washer and propeller onto the shaft','Propeller','The thrust washer goes on first so the prop does not rub the gearcase.'],
-         ['Tighten the nut and fit the split pin','Propeller','Torque to the manual, then lock the nut so it cannot back off.']]}];
+  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.',['-Kill switch']],
+         ['Remove the cowling','Cowling','Everything in this service is under the cover.',['-Cowling']],
+         ['Drain the oil from the sump','Oil sump','Drain while warm, before fitting the new filter, so the old oil does not run back in.',['-Oil sump']],
+         ['Replace the oil filter','Oil filter','Change the filter with the oil.',['-Oil filter']],
+         ['Replace the spark plugs','Spark plugs','Plugs wear and foul. Set the gap to the manual.',['-Spark plugs']],
+         ['Replace the fuel filter','Fuel filter','Do it last, with the cowling still open, then check for leaks as the system fills.',['-Fuel filter']]]},
+ {title:'Fit the propeller', start:['-Propeller'], intro:'Fit a propeller safely. Put the steps in order.',
+  steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','A turning prop can start the engine. Make it impossible first.',['-Kill switch']],
+         ['Put the engine in neutral','Gear shift','Neutral lets the shaft turn freely, and stops drive when you move it.',[]],
+         ['Slide the thrust washer and propeller onto the shaft','Propeller','The thrust washer goes on first so the prop does not rub the gearcase.',['+Propeller']],
+         ['Tighten the nut and fit the split pin','Propeller','Torque to the manual, then lock the nut so it cannot back off.',[]]]}];
 let asm=null;
+const stage=(j,s)=>{ if(!out) return; out.restoreAll(); (j.start||[]).forEach(a=>out.detach(a.slice(1),a[0]==='-')); s.done.forEach(i=>(j.steps[i][3]||[]).forEach(a=>out.detach(a.slice(1),a[0]==='-'))); };
 function assemblyPanel(){
   const P=$('panel'); live=null; $('badge').textContent='Service order'; pick(null);
   const button=(text,fn)=>{ const b=el('button',text); b.type='button'; b.onclick=fn; return b; };
   const fresh=j=>({order:shuffle(j.steps.map((x,i)=>i)), done:[], bad:0, msg:''});
   const marks=s=>Math.max(0,10-2*s.bad);
   function menu(){
-    P.innerHTML='';
+    P.innerHTML=''; if(out) out.restoreAll();
     P.append(el('h2','Service order'), el('p','Tap the steps in the order you would do them. A right step locks in and lights up its part on the model. A wrong step costs marks.'),
       el('p',`<b>Test:</b> ${JOBS.length} jobs, 10 marks each, minus 2 for every wrong tap. Reasons are shown at the end.`));
     P.append(button(asm&&asm.i<JOBS.length?'Resume test':'Start graded test',()=>{ if(!asm||asm.i>=JOBS.length) asm={i:0,scores:[],cur:null,log:[]}; testStep(); }));
@@ -891,6 +900,7 @@ function assemblyPanel(){
   }
   function run(j,s,graded,next){
     P.innerHTML='';
+    stage(j,s);
     const redraw=()=>run(j,s,graded,next), finished=s.done.length===j.steps.length;
     P.append(el('p',graded?`Test job ${asm.i+1} of ${JOBS.length}`:'Practice','mute'), el('h2',j.title), el('p',j.intro));
     P.append(el('h3','Your order'));
@@ -907,10 +917,11 @@ function assemblyPanel(){
       P.append(box); return;
     }
     P.append(el('p',`<b>${marks(s)} / 10</b> with ${s.bad} wrong tap${s.bad===1?'':'s'}`,marks(s)>=8?'ok':'no'));
+    if(!graded) P.append(button('Put it back together',()=>{ if(out) out.restoreAll(); }));
     P.append(button(graded?(asm.i+1<JOBS.length?'Next job':'See result'):'Back to job list',next));
   }
   function result(){
-    P.innerHTML='';
+    P.innerHTML=''; if(out) out.restoreAll();
     const total=asm.scores.reduce((a,x)=>a+x[1],0), max=JOBS.length*10, pct=Math.round(total/max*100);
     P.append(el('h2',`Result: ${total} / ${max} (${pct}%)`));
     const text=['Outboard service order',...asm.scores.map(x=>`${x[0]}: ${x[1]}/10`),`Total: ${total}/${max}`].join('\n');
@@ -1058,7 +1069,7 @@ function syncChips(){
 function go(m){
   mode=m; sys='all'; look='cut'; picked=[]; onPick=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
   [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
-  if(scene){ eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
+  if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
   const eng=m==='4'||m==='2';
   $('step').hidden=!eng; $('angleRow').hidden=!eng; $('lab').hidden=m==='Q';
   $('look').hidden=$('sys').hidden=m!=='O'; $('view').classList.toggle('tall',m==='O'); syncChips();

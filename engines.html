@@ -465,9 +465,15 @@ function outboard(){
 
   const os=part('Oil sump',true);
   add(os,rbox(0.4,0.3,0.07,0.03),os.m('cast'),0.04,2.17,-0.19);
-  add(os,rbox(0.33,0.13,0.012,0.004),os.keep('oil',()=>std('#c8861a',0.12,0.15)),0.04,2.11,-0.15);
+  const oilMesh=add(os,rbox(0.33,0.13,0.012,0.004),os.keep('oil',()=>std('#c8861a',0.12,0.15)),0.04,2.11,-0.15);
   [-0.12,0.2].forEach(x=>[2.05,2.29].forEach(y=>bolt(os,x,y,-0.147,'z',0.8)));
   A('Oil sump','Oil sump',0.15,2.12,-0.14,'P');
+  const odp=part('Oil drain plug',true);
+  add(odp,cyl(0.03,0.035,6),odp.m('steel'),0.04,2.0,-0.19); add(odp,cyl(0.04,0.008,24),odp.m('black'),0.04,2.018,-0.19);
+  A('Oil drain plug','Oil drain plug',0.04,1.99,-0.17,'P');
+  const ofc=part('Oil filler cap');
+  add(ofc,cyl(0.05,0.045,24),ofc.m('yellow'),0.3,3.66,0.0); add(ofc,cyl(0.035,0.02,24),ofc.m('black'),0.3,3.69,0.0);
+  A('Oil filler cap','Oil filler cap',0.3,3.7,0.02,'P');
   const dip=part('Dipstick',true);
   hose(dip,[[0.2,2.26,-0.16],[0.36,2.4,0.1],[0.5,2.5,0.34],[0.54,2.62,0.38]],0.012,dip.m('steel'));
   add(dip,new THREE.TorusGeometry(0.04,0.012,10,28),dip.m('yellow'),0.548,2.665,0.382);
@@ -551,7 +557,9 @@ function outboard(){
   [1,-1].forEach(s=>edge(prof.map(([r,x])=>V(x,s*r,0.002)),false));
   shell(gc,new THREE.RingGeometry(0.075,0.226,48).rotateY(Math.PI/2).translate(0.66,0,0));
   const strut=profile([[-0.63,0.18],[-0.58,0.62],[0.09,0.62],[0.15,0.2]],0.16,0.06); shell(gc,strut.geo);
-  [[-0.58,-0.3],[-0.3,-0.318]].forEach(([x,y])=>{ add(gc,cyl(0.036,0.03,24),gc.m('steel'),x,y,-0.04); add(gc,rbox(0.05,0.008,0.01,0.002),gc.m('black'),x,y-0.018,-0.04); });
+  const gop=part('Gear oil plugs');
+  [[-0.58,-0.3],[-0.3,-0.318]].forEach(([x,y])=>{ add(gop,cyl(0.036,0.03,24),gop.m('steel'),x,y,-0.04); add(gop,rbox(0.05,0.008,0.01,0.002),gop.m('black'),x,y-0.018,-0.04); });
+  A('Gear oil plugs','Gear oil plugs',-0.44,-0.32,-0.04,'D',1);
   A('Gearcase','Gearcase',-0.86,-0.16,0.02,'D',1);
   const av=part('Anti-ventilation plate');
   const plan=[[-0.76,0],[-0.6,0.15],[-0.2,0.27],[0.5,0.3],[1.02,0.31],[1.12,0],[1.02,-0.31],[0.5,-0.3],[-0.2,-0.27],[-0.6,-0.15]];
@@ -639,15 +647,27 @@ function outboard(){
     edges.visible=v==='cut'; decals.visible=v==='full'; inside.forEach(p=>p.visible=v!=='full');
   };
   /* parts that can be taken off for the teardown tasks */
-  const OFF={'Cowling':[0,1.9],'Spark plugs':[0,0.8],'Timing belt':[-1.4,0.6],'Cylinder head':[1.3,0.4],'Pistons':[1.3,-0.6],'Gearcase':[0,-0.9],'Shift rod':[-1.2,0.3],'Water pump':[1.3,-0.3],'Propeller':[1.4,0],'Oil sump':[-1.4,-0.2],'Oil filter':[1.2,-0.3],'Fuel filter':[-1.3,0.3],'Kill switch':[-1.3,0.8],'Gear shift':[-1.2,-0.3]};
+  const OFF={'Cowling':[0,1.9],'Spark plugs':[0,0.8],'Timing belt':[-1.4,0.6],'Cylinder head':[1.3,0.4],'Pistons':[1.3,-0.6],'Gearcase':[0,-0.9],'Shift rod':[-1.2,0.3],'Water pump':[1.3,-0.3],'Propeller':[1.4,0],'Oil sump':[-1.4,-0.2],'Oil filter':[1.2,-0.3],'Fuel filter':[-1.3,0.3],'Kill switch':[-1.3,0.8],'Gear shift':[-1.2,-0.3],'Oil drain plug':[-1.2,-0.4],'Oil filler cap':[0,0.9],'Dipstick':[0.9,0.5],'Gear oil plugs':[-1.1,-0.5],'Anode':[0.9,-0.6]};
   const LINK={'Gearcase':['Gears and clutch','Propeller','Skeg','Anode','Trim tab','Anti-ventilation plate','Water intake'],'Pistons':['Connecting rods']};
   Object.values(parts).forEach(r=>{ r.cur=new THREE.Vector3(); r.tgt=new THREE.Vector3(); });
   anchors.forEach(a=>{ const r=parts[a.key]; if(!r) return; const base=a.live; a.live=()=>{ const p=base?base():a.pos; return p.clone().add(r.cur); }; });
   const detach=(name,on)=>{ const o=OFF[name]; if(!o) return; [name,...(LINK[name]||[])].forEach(k=>{ const r=parts[k]; if(r) r.tgt.set(on?o[0]:0,on?o[1]:0,0); }); };
   const restoreAll=()=>Object.values(parts).forEach(r=>r.tgt.set(0,0,0));
   const settle=()=>Object.values(parts).forEach(r=>{ if(r.cur.distanceToSquared(r.tgt)<1e-6){ if(r.cur.distanceToSquared(r.tgt)>0){ r.cur.copy(r.tgt); r.groups.forEach(p=>p.position.copy(r.cur)); } return; } r.cur.lerp(r.tgt,0.12); r.groups.forEach(p=>p.position.copy(r.cur)); });
+  /* oil level and falling drops for the service jobs */
+  const oilDrops=new THREE.Group(); g.add(oilDrops);
+  const streams={oil:{x:0.04,y:1.97,z:-0.19,len:0.8,col:0xe8a020,until:0},fill:{x:0.3,y:4.1,z:0.0,len:0.42,col:0xe8a020,until:0},gear:{x:-0.3,y:-0.34,z:-0.04,len:0.75,col:0xd7e04a,until:0}};
+  Object.values(streams).forEach(s=>{ s.m=[]; for(let i=0;i<8;i++){ const m=new THREE.Mesh(new THREE.SphereGeometry(0.03,12,10),new THREE.MeshBasicMaterial({color:s.col,depthTest:false,transparent:true,toneMapped:false})); m.renderOrder=20; m.visible=false; oilDrops.add(m); s.m.push(m); } });
+  let oilTo=1, oilNow=1;
+  const fx=(name,instant)=>{ const now=performance.now();
+    if(name==='drain'){ oilTo=0.05; if(instant) oilNow=0.05; else streams.oil.until=now+3000; }
+    if(name==='fill'){ oilTo=1; if(instant) oilNow=1; else streams.fill.until=now+2600; }
+    if(name==='gear'&&!instant) streams.gear.until=now+3200; };
+  const resetFx=()=>{ oilTo=1; Object.values(streams).forEach(s=>s.until=0); };
+  const fxStep=()=>{ const now=performance.now(); oilNow+=(oilTo-oilNow)*0.03; oilMesh.scale.y=Math.max(0.02,oilNow); oilMesh.position.y=2.045+0.065*oilNow;
+    Object.values(streams).forEach(s=>{ const on=now<s.until; s.m.forEach((m,i)=>{ m.visible=on; if(on){ const t=((now/1000)*1.4+i/8)%1; m.position.set(s.x,s.y-t*s.len,s.z); } }); }); };
   update(0,0); setView('cut');
-  return {g,anchors,update:(d,t)=>{ update(d,t); settle(); },highlight,setView,detach,restoreAll};
+  return {g,anchors,update:(d,t)=>{ update(d,t); settle(); fxStep(); },highlight,setView,detach,fx,restoreAll:()=>{ restoreAll(); resetFx(); }};
 }
 function pose(e,a,two,time){
   const pin=pinY(a);
@@ -684,19 +704,23 @@ const SYS={all:{x:-0.12,y:1.4,h:5.6,w:3.3},P:{x:-0.05,y:3.15,h:1.9,w:2.1},F:{x:0
 const KEY=new Set(['Cowling','Flywheel','Cylinder block','Pistons','Crankshaft','Fuel filter','Water pump','Driveshaft','Gears and clutch','Gearcase','Propeller','Skeg','Tiller handle','Transom clamp']);
 let sys='all', look='cut', labelsOn=true, picked=[], onPick=null, labelSet=[];
 const isOut=()=>mode==='O'||mode==='F'||mode==='A';
-const viewBox=()=>isOut()?SYS[sys]:VIEWS[mode==='2'?'2':'4'];
+let focus=null; const vc={ok:0,x:0,y:0,h:1,w:1};
+const target=()=>focus||(isOut()?SYS[sys]:VIEWS[mode==='2'?'2':'4']);
+const viewBox=()=>vc.ok?vc:target();
+function focusOn(name){ focus=null; const a=name&&out&&out.anchors.find(q=>q.key===name); if(a){ const p=a.live?a.live():a.pos; focus={x:p.x,y:p.y,h:1.9,w:2.2}; } vc.moving=true; }
+function stepView(){ if(!vc.ok||!vc.moving) return; const t=target(); let mv=false; ['x','y','h','w'].forEach(k=>{ const d=t[k]-vc[k]; if(Math.abs(d)>0.002){ vc[k]+=d*0.1; mv=true; } else vc[k]=t[k]; }); vc.moving=mv; fit(true); }
 function place(){
   const v=viewBox();
   camera.position.set(v.x+cam.r*Math.sin(cam.p)*Math.sin(cam.t), v.y+cam.r*Math.cos(cam.p), cam.r*Math.sin(cam.p)*Math.cos(cam.t));
   camera.lookAt(v.x,v.y,0); camera.updateMatrixWorld();
 }
-function fit(){
-  if(!camera) return;
+function fit(keep){
+  if(!camera) return; if(!keep){ Object.assign(vc,target(),{ok:1,moving:false}); }
   const el_=$('view'), W=el_.clientWidth, H=el_.clientHeight; if(!W||!H) return;
   const narrow=W<520; el_.classList.toggle('narrow',narrow); labelSet.forEach(it=>it.w=0);
-  const col=labelsOn&&!((mode==='F'||mode==='A')&&narrow)?(narrow?84:128):0;
+  const col=labelsOn&&!(mode==='A'||(mode==='F'&&narrow))?(narrow?84:128):0;
   const v=viewBox(), t=Math.tan(rad(camera.fov/2));
-  cam.base=Math.max(v.h/(2*t), (narrow&&isOut()?v.w*0.86:v.w)*H/(2*t*(W-2*col)))+0.4; cam.r=cam.base; cam.t=isOut()?0.26:v.t; cam.p=1.42; place();
+  cam.base=Math.max(v.h/(2*t), (narrow&&isOut()?v.w*0.86:v.w)*H/(2*t*(W-2*col)))+0.4; cam.r=cam.base; if(!keep){ cam.t=isOut()?0.26:v.t; cam.p=1.42; } place();
 }
 
 /* ---- Labels with a leader line to each component ---- */
@@ -726,7 +750,7 @@ function drawLabels(){
   const screen=p=>{ proj.copy(p).project(camera); return [(proj.x+1)/2*W,(1-proj.y)/2*H]; };
   labelSet.forEach(it=>{
     const a=it.a;
-    const show=!!(labelsOn && (!isOut() || ((sys==='all'||a.sys.includes(sys)) && (look!=='full'||a.ext))) && !((mode==='F'||mode==='A')&&narrow&&!picked.includes(a.key)) && !(narrow&&mode==='O'&&sys==='all'&&!KEY.has(a.key)&&!picked.includes(a.key)));
+    const show=!!(labelsOn && (!isOut() || ((sys==='all'||a.sys.includes(sys)) && (look!=='full'||a.ext))) && !((mode==='A'||(mode==='F'&&narrow))&&!picked.includes(a.key)) && !(narrow&&mode==='O'&&sys==='all'&&!KEY.has(a.key)&&!picked.includes(a.key)));
     if(it.btn.hidden===show){ it.btn.hidden=!show; it.g.style.display=show?'':'none'; }
     if(!show) return;
     if(!it.w){ it.w=it.btn.offsetWidth; it.h=it.btn.offsetHeight; it.key=''; }
@@ -824,10 +848,10 @@ function enginePanel(two){
   };
 }
 const PART_INFO=[
- ['Powerhead',[['Cowling','Top and bottom covers that keep spray off the engine and let air in.'],['Flywheel','Smooths the turning. Magnets under it help make electricity and spark, and the starter turns its toothed ring.'],['Timing belt','Turns the camshaft at half crankshaft speed. Replace it at the interval in the manual.'],['Cylinder block','Holds the cylinders. The blue strips in the cut face are cooling water passages.'],['Cylinder head','Closes the cylinders and carries the valves and spark plugs.'],['Valves and camshaft','Cam lobes push the valves open and springs close them.'],['Pistons','Pushed along the cylinders by the burning mixture.'],['Connecting rods','Link each piston to the crankshaft.'],['Crankshaft','Stands upright in an outboard and turns piston movement into rotation.'],['Oil filter','Cleans the engine oil. Change it with the oil.'],['Oil sump','Holds the engine oil below the powerhead. It is separate from the fuel and from the gear oil.'],['Dipstick','Shows the oil level. Check it before use, following the manual for engine position.']]],
+ ['Powerhead',[['Cowling','Top and bottom covers that keep spray off the engine and let air in.'],['Flywheel','Smooths the turning. Magnets under it help make electricity and spark, and the starter turns its toothed ring.'],['Timing belt','Turns the camshaft at half crankshaft speed. Replace it at the interval in the manual.'],['Cylinder block','Holds the cylinders. The blue strips in the cut face are cooling water passages.'],['Cylinder head','Closes the cylinders and carries the valves and spark plugs.'],['Valves and camshaft','Cam lobes push the valves open and springs close them.'],['Pistons','Pushed along the cylinders by the burning mixture.'],['Connecting rods','Link each piston to the crankshaft.'],['Crankshaft','Stands upright in an outboard and turns piston movement into rotation.'],['Oil filter','Cleans the engine oil. Change it with the oil.'],['Oil sump','Holds the engine oil below the powerhead. It is separate from the fuel and from the gear oil.'],['Oil drain plug','The plug at the bottom of the sump. Take it out to let the old oil drain into a pan. Fit a new washer when you refit it.'],['Oil filler cap','Where new engine oil goes in. Refit it tightly before you start the engine.'],['Dipstick','Shows the oil level. Check it before use, following the manual for engine position.']]],
  ['Starting, fuel and spark',[['Starter motor','Its small gear meshes with the flywheel to crank the engine.'],['Carburettors','Mix fuel with air, one per cylinder here. Many newer engines use fuel injection instead.'],['Fuel filter','Traps dirt and water before they reach the engine. Check the bowl often.'],['Fuel pump','Draws fuel from the tank and feeds the carburettors.'],['Ignition unit','Electronic module that times the spark.'],['Ignition coils','Step up the voltage to make the spark.'],['Spark plugs','Light the compressed mixture.']]],
  ['Cooling and exhaust',[['Water intake','Where cooling water enters. Keep it clear of weed and plastic.'],['Water pump','A rubber impeller that pushes water up to the engine. Never run it dry.'],['Water tube','Carries cooling water from the pump to the engine.'],['Thermostat','Controls water flow so the engine runs at working temperature.'],['Tell-tale','The stream that shows water is being pumped. No stream means stop the engine.'],['Exhaust passage','Takes exhaust gas down and out under the water through the propeller hub.']]],
- ['Drive',[['Driveshaft','Carries rotation from the crankshaft down to the gears.'],['Shift rod','Links the gear shift to the clutch in the gearcase.'],['Gears and clutch','A pinion drives the forward and reverse gears. The clutch locks one of them to the propeller shaft.'],['Midsection','The leg joining powerhead and gearcase.'],['Gearcase','Holds the gears and gear oil. Milky oil means water is getting in.'],['Anti-ventilation plate','Helps stop the propeller drawing air down from the surface.'],['Trim tab','Adjusted to balance steering pull.'],['Anode','Soft metal that corrodes instead of the engine. Replace it when worn.'],['Skeg','Fin that protects the propeller and helps steering.'],['Propeller','Pushes water back to drive the boat forward. Remove the lanyard before touching it.']]],
+ ['Drive',[['Driveshaft','Carries rotation from the crankshaft down to the gears.'],['Shift rod','Links the gear shift to the clutch in the gearcase.'],['Gears and clutch','A pinion drives the forward and reverse gears. The clutch locks one of them to the propeller shaft.'],['Midsection','The leg joining powerhead and gearcase.'],['Gear oil plugs','Two screws on the gearcase. The lower one drains the gear oil and the upper one lets air out while it refills. Milky oil means water is getting in.'],['Gearcase','Holds the gears and gear oil. Milky oil means water is getting in.'],['Anti-ventilation plate','Helps stop the propeller drawing air down from the surface.'],['Trim tab','Adjusted to balance steering pull.'],['Anode','Soft metal that corrodes instead of the engine. Replace it when worn.'],['Skeg','Fin that protects the propeller and helps steering.'],['Propeller','Pushes water back to drive the boat forward. Remove the lanyard before touching it.']]],
  ['Mounting and controls',[['Tiller handle','Steers the boat. Twisting the grip works the throttle.'],['Kill switch','The lanyard clips here. Pulling it off stops the engine if the operator falls.'],['Gear shift','Selects forward, neutral and reverse. Start in neutral.'],['Transom clamp','Holds the engine to the boat and lets it steer and tilt.'],['Boat transom','The back wall of the boat. Use a safety chain or bolts as well as the clamp screws.']]]
 ];
 function outboardPanel(){
@@ -864,27 +888,35 @@ const JOBS=[
          ['Open the pump housing and fit a new impeller','Water pump','The impeller is the rubber part that wears out. Turn it only in the running direction.',['-Water pump']],
          ['Refit the gearcase and reconnect the shift rod','Gearcase','Reassemble in reverse order and check the shift linkage.',['+Gearcase','+Water pump','+Shift rod']],
          ['Run the engine in water and check the tell-tale stream','Tell-tale','A strong steady stream proves the new impeller is pumping.',[]]]},
- {title:'Routine service', intro:'A yearly service on the outboard. Put the steps in a sensible working order.',
+ {title:'Routine service', note:'Some steps can be done in any order. They are marked in the answers.', intro:'A yearly service on a four-stroke outboard. Put the steps in a sensible working order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.',['-Kill switch']],
          ['Remove the cowling','Cowling','Everything in this service is under the cover.',['-Cowling']],
-         ['Drain the oil from the sump','Oil sump','Drain while warm, before fitting the new filter, so the old oil does not run back in.',['-Oil sump']],
-         ['Replace the oil filter','Oil filter','Change the filter with the oil.',['-Oil filter']],
-         ['Replace the spark plugs','Spark plugs','Plugs wear and foul. Set the gap to the manual.',['-Spark plugs']],
-         ['Replace the fuel filter','Fuel filter','Do it last, with the cowling still open, then check for leaks as the system fills.',['-Fuel filter']]]},
+         ['Take out the oil drain plug and drain the old oil into a pan','Oil drain plug','Drain while the engine is warm so the oil carries the dirt out with it.',['-Oil drain plug','!drain']],
+         ['Unscrew the old oil filter','Oil filter','Catch the oil that runs out of it.',['-Oil filter']],
+         ['Fit the new filter and refit the drain plug','Oil filter','Wet the new filter seal with clean oil. Use a new washer on the drain plug.',['+Oil filter','+Oil drain plug']],
+         ['Take off the filler cap and pour in the new oil','Oil filler cap','Pour slowly, a little less than the full amount.',['-Oil filler cap','!fill']],
+         ['Refit the cap and check the level on the dipstick','Dipstick','Wipe the dipstick, push it in fully, then read the level.',['+Oil filler cap','-Dipstick']],
+         ['Replace the spark plugs','Spark plugs','Plugs wear and foul. Set the gap to the manual.',['-Spark plugs'],8],
+         ['Replace the fuel filter','Fuel filter','Check for leaks as the system fills.',['-Fuel filter'],8],
+         ['Drain and refill the gear oil at the lower unit','Gear oil plugs','Drain from the lower screw. Milky oil means water is getting in.',['-Gear oil plugs','!gear'],8],
+         ['Check the anode and replace it if it is worn away','Anode','The anode is sacrificial. When it is gone, the gearcase starts to corrode.',['-Anode'],8],
+         ['Refit everything, put the cowling on and run it in water to check the tell-tale','Tell-tale','A strong steady stream proves the cooling is working. Look for leaks.',['+Dipstick','+Spark plugs','+Fuel filter','+Gear oil plugs','+Anode','+Cowling','+Kill switch']]]},
  {title:'Fit the propeller', start:['-Propeller'], intro:'Fit a propeller safely. Put the steps in order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','A turning prop can start the engine. Make it impossible first.',['-Kill switch']],
          ['Put the engine in neutral','Gear shift','Neutral lets the shaft turn freely, and stops drive when you move it.',[]],
          ['Slide the thrust washer and propeller onto the shaft','Propeller','The thrust washer goes on first so the prop does not rub the gearcase.',['+Propeller']],
          ['Tighten the nut and fit the split pin','Propeller','Torque to the manual, then lock the nut so it cannot back off.',[]]]}];
 let asm=null;
-const stage=(j,s)=>{ if(!out) return; out.restoreAll(); (j.start||[]).forEach(a=>out.detach(a.slice(1),a[0]==='-')); s.done.forEach(i=>(j.steps[i][3]||[]).forEach(a=>out.detach(a.slice(1),a[0]==='-'))); };
+const doAct=(a,instant)=>{ if(!out) return; const c=a[0], n=a.slice(1); if(c==='!') out.fx(n,instant); else out.detach(n,c==='-'); };
+const stage=(j,s)=>{ if(!out) return; out.restoreAll(); (j.start||[]).forEach(a=>doAct(a,true)); s.done.forEach(i=>(j.steps[i][3]||[]).forEach(a=>doAct(a,true))); };
+const canTake=(j,s,i)=>{ const first=Math.min(...j.steps.map((_,k)=>k).filter(k=>!s.done.includes(k))); const g=j.steps[i][4]; return i===first||(g!==undefined&&g===j.steps[first][4]); };
 function assemblyPanel(){
-  const P=$('panel'); live=null; $('badge').textContent='Service order'; pick(null);
+  const P=$('panel'); live=null; if(asm&&asm.cur) asm.cur.staged=false; $('badge').textContent='Service order'; pick(null);
   const button=(text,fn)=>{ const b=el('button',text); b.type='button'; b.onclick=fn; return b; };
   const fresh=j=>({order:shuffle(j.steps.map((x,i)=>i)), done:[], bad:0, msg:''});
   const marks=s=>Math.max(0,10-2*s.bad);
   function menu(){
-    P.innerHTML=''; if(out) out.restoreAll();
+    P.innerHTML=''; if(out) out.restoreAll(); focusOn(null); if(asm&&asm.cur) asm.cur.staged=false;
     P.append(el('h2','Service order'), el('p','Tap the steps in the order you would do them. A right step locks in and lights up its part on the model. A wrong step costs marks.'),
       el('p',`<b>Test:</b> ${JOBS.length} jobs, 10 marks each, minus 2 for every wrong tap. Reasons are shown at the end.`));
     P.append(button(asm&&asm.i<JOBS.length?'Resume test':'Start graded test',()=>{ if(!asm||asm.i>=JOBS.length) asm={i:0,scores:[],cur:null,log:[]}; testStep(); }));
@@ -896,7 +928,7 @@ function assemblyPanel(){
   let wt=0;
   function watch(j){
     const my=++wt; P.innerHTML=''; if(out) out.restoreAll();
-    const apply=a=>out&&out.detach(a.slice(1),a[0]==='-');
+    const apply=a=>doAct(a,false);
     (j.start||[]).forEach(apply);
     const cap=el('p',null,'info'), bar=el('div',null,'mute');
     const stop=button('Stop',()=>{ wt++; menu(); });
@@ -908,10 +940,10 @@ function assemblyPanel(){
       if(k<j.steps.length){
         const [t,part,why,acts]=j.steps[k];
         bar.textContent=`Step ${k+1} of ${j.steps.length}`; cap.innerHTML=`<b>${t}</b><br>${why}`;
-        pick(part); (acts||[]).forEach(apply); k++; setTimeout(next,3200);
+        pick(part); focusOn(part); (acts||[]).forEach(apply); k++; setTimeout(next,3200);
       } else {
         bar.textContent='Done'; cap.innerHTML='<b>Now put it back together.</b><br>Work in the reverse order, and follow the torque values in the manual.';
-        pick(null); setTimeout(()=>{ if(!live_()) return; if(out) out.restoreAll(); (j.start||[]).forEach(apply);
+        pick(null); focusOn(null); setTimeout(()=>{ if(!live_()) return; if(out) out.restoreAll(); (j.start||[]).forEach(apply);
           stop.textContent='Back to job list'; stop.onclick=()=>{ wt++; menu(); };
           P.append(button('Watch again',()=>watch(j))); },2500);
       }
@@ -925,9 +957,9 @@ function assemblyPanel(){
   }
   function run(j,s,graded,next){
     P.innerHTML='';
-    stage(j,s);
+    if(!s.staged){ stage(j,s); s.staged=true; }
     const redraw=()=>run(j,s,graded,next), finished=s.done.length===j.steps.length;
-    P.append(el('p',graded?`Test job ${asm.i+1} of ${JOBS.length}`:'Practice','mute'), el('h2',j.title), el('p',j.intro));
+    P.append(el('p',graded?`Test job ${asm.i+1} of ${JOBS.length}`:'Practice','mute'), el('h2',j.title), el('p',j.intro), el('p',j.note||'','mute'));
     P.append(el('h3','Your order'));
     if(s.done.length) P.append(el('ol',s.done.map(i=>`<li><b>${j.steps[i][1]}.</b> ${j.steps[i][0]}${graded?'':`<br><span class="mute">${j.steps[i][2]}</span>`}</li>`).join('')));
     else P.append(el('p','Nothing yet. Choose the first step.','mute'));
@@ -936,23 +968,23 @@ function assemblyPanel(){
       P.append(el('h3','Steps left'));
       const box=el('div',null,'opts');
       s.order.filter(i=>!s.done.includes(i)).forEach(i=>box.append(button(j.steps[i][0],()=>{
-        if(i===s.done.length){ s.done.push(i); s.msg=''; redraw(); pick(j.steps[i][1]); }
+        if(canTake(j,s,i)){ s.done.push(i); s.msg=''; (j.steps[i][3]||[]).forEach(a=>doAct(a,false)); redraw(); pick(j.steps[i][1]); focusOn(j.steps[i][1]); }
         else { s.bad++; s.msg=graded?'Not that one. Something must be done before it. -2 marks.':'Not yet. Something must be done before that step. -2 marks.'; redraw(); }
       })));
       P.append(box); return;
     }
     P.append(el('p',`<b>${marks(s)} / 10</b> with ${s.bad} wrong tap${s.bad===1?'':'s'}`,marks(s)>=8?'ok':'no'));
-    if(!graded) P.append(button('Put it back together',()=>{ if(out) out.restoreAll(); }));
+    if(!graded) P.append(button('Put it back together',()=>{ if(out) out.restoreAll(); focusOn(null); }));
     P.append(button(graded?(asm.i+1<JOBS.length?'Next job':'See result'):'Back to job list',next));
   }
   function result(){
-    P.innerHTML=''; if(out) out.restoreAll();
+    P.innerHTML=''; if(out) out.restoreAll(); focusOn(null);
     const total=asm.scores.reduce((a,x)=>a+x[1],0), max=JOBS.length*10, pct=Math.round(total/max*100);
     P.append(el('h2',`Result: ${total} / ${max} (${pct}%)`));
     const text=['Outboard service order',...asm.scores.map(x=>`${x[0]}: ${x[1]}/10`),`Total: ${total}/${max}`].join('\n');
     const pre=el('pre'); pre.textContent=text; P.append(pre);
     P.append(el('h3','Correct orders'));
-    asm.log.forEach(([j])=>P.append(el('h3',j.title),el('ol',j.steps.map(x=>`<li>${x[0]}<br><span class="mute">${x[2]}</span></li>`).join(''))));
+    asm.log.forEach(([j])=>P.append(el('h3',j.title),el('ol',j.steps.map(x=>`<li>${x[0]}${x[4]?' [any order in this group]':''}<br><span class="mute">${x[2]}</span></li>`).join(''))));
     P.append(button('Back to start',()=>{ asm=null; menu(); }));
   }
   menu();
@@ -1092,7 +1124,7 @@ function syncChips(){
   [['look',look],['sys',sys]].forEach(([id,val])=>[...$(id).children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===val)));
 }
 function go(m){
-  mode=m; sys='all'; look='cut'; picked=[]; onPick=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
+  mode=m; sys='all'; look='cut'; picked=[]; onPick=null; focus=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
   [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
   if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
   const eng=m==='4'||m==='2';
@@ -1129,6 +1161,7 @@ requestAnimationFrame(function loop(now){
   if(mode==='4') pose(eng4,angle,false,time);
   else if(mode==='2') pose(eng2,angle,true,time);
   else out.update(spin,time);
+  stepView();
   renderer.render(scene,camera);
   drawLabels();
 });

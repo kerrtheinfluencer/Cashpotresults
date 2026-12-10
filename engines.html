@@ -94,6 +94,8 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
 .stage>#look button,.stage>#sys button{min-width:0;flex:1 1 0}
 .stage>#look button,.stage>#sys button{flex:1 1 auto}
 @media(max-width:820px){.stage>#sys button{padding:8px 2px;font-size:12px}}
+
+.hintline{margin:0;font-size:12px;line-height:1.35}
 </style>
 </head>
 <body>
@@ -113,6 +115,7 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
     <div id="view"><svg id="leads" aria-hidden="true"></svg><div id="labels"></div><div id="badge">Loading…</div><div id="tip" role="status"></div></div>
     <div class="row chips" id="look" hidden><button data-v="cut">Cutaway</button><button data-v="full">Complete engine</button><button data-v="xray">X-ray</button></div>
     <div class="row chips" id="sys" hidden><button data-v="all">All parts</button><button data-v="P">Powerhead</button><button data-v="F">Fuel &amp; spark</button><button data-v="C">Cooling</button><button data-v="D">Drive</button></div>
+    <p class="mute hintline">Drag to turn &middot; two fingers (or Shift-drag) to move &middot; pinch or scroll to zoom &middot; double-tap to reset</p>
     <div class="row"><button id="play">Pause</button><button id="step">Next stroke</button><button id="cam">Reset view</button><button id="lab">Hide labels</button></div>
     <label>Speed<input id="speed" type="range" min="10" max="360" value="90"></label>
     <label id="angleRow">Crank angle<input id="angle" type="range" min="0" max="719" value="0"></label>
@@ -731,14 +734,16 @@ const KEY=new Set(['Cowling','Flywheel','Cylinder block','Pistons','Crankshaft',
 let sys='all', look='cut', labelsOn=true, picked=[], onPick=null, labelSet=[];
 const isOut=()=>mode==='O'||mode==='F'||mode==='A';
 let focus=null; const vc={ok:0,x:0,y:0,h:1,w:1};
+const PAN={x:0,y:0,z:0};
 const target=()=>focus||(isOut()?SYS[sys]:VIEWS[mode==='2'?'2':'4']);
 const viewBox=()=>vc.ok?vc:target();
 function focusOn(name){ focus=null; const a=name&&out&&out.anchors.find(q=>q.key===name); if(a){ const p=a.live?a.live():a.pos; focus={x:p.x,y:p.y,h:1.9,w:2.2}; } vc.moving=true; }
 function stepView(){ if(!vc.ok||!vc.moving) return; const t=target(); let mv=false; ['x','y','h','w'].forEach(k=>{ const d=t[k]-vc[k]; if(Math.abs(d)>0.002){ vc[k]+=d*0.1; mv=true; } else vc[k]=t[k]; }); vc.moving=mv; fit(true); }
 function place(){
   const v=viewBox();
-  camera.position.set(v.x+cam.r*Math.sin(cam.p)*Math.sin(cam.t), v.y+cam.r*Math.cos(cam.p), cam.r*Math.sin(cam.p)*Math.cos(cam.t));
-  camera.lookAt(v.x,v.y,0); camera.updateMatrixWorld();
+  const px=PAN.x, py=PAN.y, pz=PAN.z;
+  camera.position.set(v.x+px+cam.r*Math.sin(cam.p)*Math.sin(cam.t), v.y+py+cam.r*Math.cos(cam.p), pz+cam.r*Math.sin(cam.p)*Math.cos(cam.t));
+  camera.lookAt(v.x+px,v.y+py,pz); camera.updateMatrixWorld();
 }
 function fit(keep){
   if(!camera) return; if(!keep){ Object.assign(vc,target(),{ok:1,moving:false}); }
@@ -746,7 +751,7 @@ function fit(keep){
   const narrow=W<520; el_.classList.toggle('narrow',narrow); labelSet.forEach(it=>it.w=0);
   const col=labelsOn&&!(mode==='A'||(mode==='F'&&narrow))?(narrow?84:128):0;
   const v=viewBox(), t=Math.tan(rad(camera.fov/2));
-  cam.base=Math.max(v.h/(2*t), (narrow&&isOut()?v.w*0.86:v.w)*H/(2*t*(W-2*col)))+0.4; cam.r=cam.base; if(!keep){ cam.t=isOut()?0.26:v.t; cam.p=1.42; } place();
+  cam.base=Math.max(v.h/(2*t), (narrow&&isOut()?v.w*0.86:v.w)*H/(2*t*(W-2*col)))+0.4; cam.r=cam.base; if(!keep){ cam.t=isOut()?0.26:v.t; cam.p=1.42; PAN.x=PAN.y=PAN.z=0; } place();
 }
 
 /* ---- Labels with a leader line to each component ---- */
@@ -838,13 +843,20 @@ function init(){
   new ResizeObserver(resize).observe(view); resize();
   const pts=new Map(); let pinch=0; const dom=renderer.domElement;
   const span=()=>{ const [a,b]=[...pts.values()]; return Math.hypot(a.x-b.x,a.y-b.y); };
-  const zoom=k=>{ cam.r=Math.min(cam.base*1.5,Math.max(cam.base*0.45,cam.r*k)); place(); };
-  dom.onpointerdown=e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); dom.setPointerCapture(e.pointerId); if(pts.size===2) pinch=span(); };
+  const zoom=k=>{ cam.r=Math.min(cam.base*2,Math.max(cam.base*0.25,cam.r*k)); place(); };
+  const pan=(dx,dy)=>{ const H=view.clientHeight||600, k=2*cam.r*Math.tan(camera.fov*Math.PI/360)/H; const m=camera.matrixWorld.elements;
+    PAN.x-=(m[0]*dx-m[4]*dy)*k; PAN.y-=(m[1]*dx-m[5]*dy)*k; PAN.z-=(m[2]*dx-m[6]*dy)*k;
+    const L=Math.hypot(PAN.x,PAN.y,PAN.z), M=cam.base*0.9; if(L>M){ PAN.x*=M/L; PAN.y*=M/L; PAN.z*=M/L; } place(); };
+  const mid=()=>{ const [a,b]=[...pts.values()]; return {x:(a.x+b.x)/2,y:(a.y+b.y)/2}; }; let lastMid=null;
+  dom.oncontextmenu=e=>e.preventDefault();
+  dom.onpointerdown=e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey}); dom.setPointerCapture(e.pointerId); if(pts.size===2){ pinch=span(); lastMid=mid(); } };
   dom.onpointermove=e=>{ const p=pts.get(e.pointerId); if(!p) return; const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
-    if(pts.size===2){ const d=span(); if(d>0) zoom(pinch/d); pinch=d; return; }
-    const limit=isOut()?(look==='full'?Infinity:1.25):1.1;
-    cam.t=Math.max(-limit,Math.min(limit,cam.t-dx*0.006)); cam.p=Math.max(0.7,Math.min(1.8,cam.p-dy*0.005)); place(); };
-  dom.onpointerup=dom.onpointercancel=e=>pts.delete(e.pointerId);
+    if(pts.size===2){ const d=span(); if(d>0) zoom(pinch/d); pinch=d; const m=mid(); if(lastMid) pan(m.x-lastMid.x,m.y-lastMid.y); lastMid=m; return; }
+    if(p.pan){ pan(dx,dy); return; }
+    const limit=isOut()?(look==='full'?Infinity:1.7):1.5;
+    cam.t=Math.max(-limit,Math.min(limit,cam.t-dx*0.006)); cam.p=Math.max(0.2,Math.min(2.7,cam.p-dy*0.005)); place(); };
+  dom.onpointerup=dom.onpointercancel=e=>{ pts.delete(e.pointerId); lastMid=null; };
+  dom.ondblclick=()=>fit();
   dom.addEventListener('wheel',e=>{ e.preventDefault(); zoom(1+Math.sign(e.deltaY)*0.08); },{passive:false});
 }
 
@@ -1174,7 +1186,7 @@ $('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go
 const setPlay=v=>{ playing=v; $('play').textContent=v?'Pause':'Play'; };
 $('play').onclick=()=>setPlay(!playing);
 $('step').onclick=()=>{ setPlay(false); angle=((Math.floor(angle/180)+1)*180+90)%(mode==='2'?360:720); };
-$('cam').onclick=fit;
+$('cam').onclick=()=>fit();
 $('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
 try{ if(!window.THREE) throw 0; init(); }
 catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }

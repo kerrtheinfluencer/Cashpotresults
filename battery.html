@@ -178,6 +178,7 @@ const row = (...kids) => { const r=el('div',null,'row'); r.append(...kids); retu
 const view = $('view');
 let renderer, scene, camera, bench, cableGroup, sparks, ring, lcd, lamp, lampLight, curves=[], terminals={}, hits=[], needsDraw=true;
 const cam = {theta:0, phi:0.78, r:9, base:9};
+const PAN = new THREE.Vector3();
 
 function canvasTex(w,h,draw){
   const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h);
@@ -284,12 +285,12 @@ function fitCamera(){
   if(!camera) return;
   const t=Math.tan(camera.fov*Math.PI/360);
   cam.base=Math.max(extent.w/(2*t*camera.aspect), (extent.d+1)/(2*t))*1.06+0.8;
-  cam.r=cam.base; cam.theta=0; cam.phi=0.72; placeCamera();
+  cam.r=cam.base; cam.theta=0; cam.phi=0.72; PAN.set(0,0,0); placeCamera();
 }
 function placeCamera(){
   const y=0.5;
-  camera.position.set(cam.r*Math.sin(cam.phi)*Math.sin(cam.theta), y+cam.r*Math.cos(cam.phi), extent.cz+cam.r*Math.sin(cam.phi)*Math.cos(cam.theta));
-  camera.lookAt(0,y,extent.cz); needsDraw=true;
+  camera.position.set(PAN.x+cam.r*Math.sin(cam.phi)*Math.sin(cam.theta), PAN.y+y+cam.r*Math.cos(cam.phi), PAN.z+extent.cz+cam.r*Math.sin(cam.phi)*Math.cos(cam.theta));
+  camera.lookAt(PAN.x,PAN.y+y,PAN.z+extent.cz); needsDraw=true;
 }
 function drawCables(short){
   if(!scene) return;
@@ -393,16 +394,22 @@ function initScene(){
 function bindPointer(){
   const dom=renderer.domElement, pts=new Map(), ray=new THREE.Raycaster(); let moved=0, pinch=0;
   const span=()=>{ const [a,b]=[...pts.values()]; return Math.hypot(a.x-b.x,a.y-b.y); };
-  dom.addEventListener('pointerdown',e=>{ if(pts.size===0) moved=0; pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); dom.setPointerCapture(e.pointerId); if(pts.size===2){ pinch=span(); moved=99; } });
+  const mid=()=>{ const [a,b]=[...pts.values()]; return {x:(a.x+b.x)/2,y:(a.y+b.y)/2}; }; let lastMid=null;
+  const pan=(dx,dy)=>{ const k=2*cam.r*Math.tan(camera.fov*Math.PI/360)/(dom.clientHeight||600), m=camera.matrixWorld.elements;
+    PAN.x-=(m[0]*dx-m[4]*dy)*k; PAN.y-=(m[1]*dx-m[5]*dy)*k; PAN.z-=(m[2]*dx-m[6]*dy)*k;
+    const L=PAN.length(), M=cam.base*0.9; if(L>M) PAN.multiplyScalar(M/L); placeCamera(); };
+  dom.addEventListener('contextmenu',e=>e.preventDefault());
+  dom.addEventListener('pointerdown',e=>{ if(pts.size===0) moved=0; pts.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey}); dom.setPointerCapture(e.pointerId); if(pts.size===2){ pinch=span(); lastMid=mid(); moved=99; } if(e.button===2||e.shiftKey) moved=99; });
   dom.addEventListener('pointermove',e=>{
     const p=pts.get(e.pointerId); if(!p) return;
     const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
-    if(pts.size===2){ const d=span(); if(d>0) cam.r=THREE.MathUtils.clamp(cam.r*pinch/d, cam.base*0.45, cam.base*1.6); pinch=d; placeCamera(); return; }
+    if(pts.size===2){ const d=span(); if(d>0) cam.r=THREE.MathUtils.clamp(cam.r*pinch/d, cam.base*0.25, cam.base*2); pinch=d; const m=mid(); if(lastMid) pan(m.x-lastMid.x,m.y-lastMid.y); lastMid=m; placeCamera(); return; }
+    if(p.pan){ pan(dx,dy); return; }
     moved+=Math.abs(dx)+Math.abs(dy);
-    if(moved>6){ cam.theta-=dx*0.006; cam.phi=THREE.MathUtils.clamp(cam.phi-dy*0.005,0.08,1.35); placeCamera(); }
+    if(moved>6){ cam.theta-=dx*0.006; cam.phi=THREE.MathUtils.clamp(cam.phi-dy*0.005,0.08,1.5); placeCamera(); }
   });
   const up=e=>{
-    const had=pts.delete(e.pointerId);
+    const had=pts.delete(e.pointerId); lastMid=null;
     if(!had || e.type==='pointercancel' || moved>6 || pts.size) return;
     const r=dom.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1), camera);
@@ -412,12 +419,12 @@ function bindPointer(){
     if(w && !locked){ wires.splice(w.object.userData.wire,1); changed(); }
   };
   dom.addEventListener('pointerup',up); dom.addEventListener('pointercancel',up);
-  dom.addEventListener('wheel',e=>{ e.preventDefault(); cam.r=THREE.MathUtils.clamp(cam.r*(1+Math.sign(e.deltaY)*0.08), cam.base*0.45, cam.base*1.6); placeCamera(); },{passive:false});
+  dom.addEventListener('wheel',e=>{ e.preventDefault(); cam.r=THREE.MathUtils.clamp(cam.r*(1+Math.sign(e.deltaY)*0.08), cam.base*0.25, cam.base*2); placeCamera(); },{passive:false});
 }
 const termName = k => (k[0]==='O'?'Output':'B'+(+k.slice(0,-1)+1)) + (k.endsWith('p')?' +':' −');
 function select(k){
   selected=k; if(ring){ ring.visible=!!k; if(k) ring.position.copy(terminals[k]).y-=0.05; needsDraw=true; }
-  $('hint').textContent = locked ? 'Wiring is locked. Drag to look around.' : k ? termName(k)+' selected. Tap a second terminal.' : 'Tap two terminals to run a cable. Tap a cable to remove it. Drag to rotate.';
+  $('hint').textContent = locked ? 'Wiring is locked. Drag to rotate, two fingers to move.' : k ? termName(k)+' selected. Tap a second terminal.' : 'Tap two terminals to run a cable. Tap a cable to remove it. Drag to rotate, two fingers to move.';
 }
 function tapTerminal(k){
   if(locked) return;

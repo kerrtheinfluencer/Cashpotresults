@@ -723,8 +723,60 @@ function outboard(){
   const resetFx=()=>{ oilTo=1; Object.values(streams).forEach(s=>s.until=0); };
   const fxStep=()=>{ const now=performance.now(); oilNow+=(oilTo-oilNow)*0.03; oilMesh.scale.y=Math.max(0.02,oilNow); oilMesh.position.y=2.045+0.065*oilNow;
     Object.values(streams).forEach(s=>{ const on=now<s.until; s.m.forEach((m,i)=>{ m.visible=on; if(on){ const t=((now/1000)*1.4+i/8)%1; m.position.set(s.x,s.y-t*s.len,s.z); } }); }); };
+  /* ---- fine detail: cheap geometry, merged with its part ---- */
+  // cooling fins on the back of the block, ribs on the cam cover
+  for(let k=0;k<15;k++) add(blk,rbox(0.27,0.015,0.035,0.005),blk.m('cast'),0.045,2.58+k*0.0675,-0.292);
+  [-0.2,-0.14,-0.08,-0.02].forEach(z=>add(hd,rbox(0.012,0.92,0.014,0.004),hd.m('cast'),0.512,3.04,z));
+  add(hd,cyl(0.03,0.04,24),hd.m('mach'),0.512,3.42,-0.11).rotation.z=Math.PI/2;
+  add(hd,cyl(0.018,0.05,24),hd.m('black'),0.53,3.42,-0.11).rotation.z=Math.PI/2;
+  // gearcase: bearing carrier bolts, split-line ring, cavitation-plate bolts
+  for(let k=0;k<6;k++){ const a=k/6*Math.PI*2+0.3; bolt(gc,0.668,Math.cos(a)*0.155,Math.sin(a)*0.155,'x',0.8); }
+  add(decals,new THREE.TorusGeometry(0.311,0.006,8,64),std('#dfe4e7',0.3,0.9),-0.62,0,0).rotation.y=Math.PI/2;
+  [[-0.5,0.14],[0.2,0.2],[0.8,0.2],[0.8,-0.2],[0.2,-0.2],[-0.5,-0.14]].forEach(([x,z])=>bolt(av,x,0.626,z,'y',1.1));
+  // exterior: cowling latches, parting line, warning label (shown in the complete view)
+  add(decals,rbox(1.97,0.012,0.012,0.004),std('#0b1a2b',0.5,0.2),-0.04,2.535,0.628);
+  [-0.62,0.5].forEach(x=>{ add(decals,rbox(0.13,0.075,0.03,0.012),std('#c4ccd1',0.25,0.9),x,2.575,0.64); add(decals,rbox(0.05,0.03,0.04,0.01),std('#15191c',0.5,0.3),x,2.575,0.655); });
+  const warn=plate(0.3,0.1,(c,W,H)=>{ c.fillStyle='#f2b705'; c.fillRect(0,0,W,H); c.fillStyle='#15191c'; c.textAlign='center'; c.font='800 150px Arial'; c.fillText('WARNING',W/2,H*0.5); c.font='600 96px Arial'; c.fillText('READ THE MANUAL',W/2,H*0.86); });
+  warn.position.set(0.58,2.69,0.634); decals.add(warn);
+  /* Merge every part that never moves into one mesh per part and material: same picture, far fewer draw calls */
+  const mergeStatic=()=>{
+    const snapshot=()=>{ g.updateMatrixWorld(true); const m=new Map(); g.traverse(o=>{ if(o.isMesh) m.set(o,o.matrixWorld.elements.slice()); }); return m; };
+    update(0,0); const base=snapshot(), dyn=new Set();
+    [[137,0.9],[301,2.3]].forEach(([d,t])=>{ update(d,t); g.updateMatrixWorld(true); g.traverse(o=>{ if(!o.isMesh) return; const a=base.get(o), b=o.matrixWorld.elements; for(let i=0;i<16;i++) if(Math.abs(a[i]-b[i])>1e-6){ dyn.add(o); break; } }); });
+    update(0,0); g.updateMatrixWorld(true);
+    const keep=new Set([oilMesh]); shells.forEach(({o,i})=>{ keep.add(o); keep.add(i); });
+    const owner=new Map(); Object.values(parts).forEach(r=>r.groups.forEach(p=>owner.set(p,p)));
+    const ownerOf=o=>{ for(let n=o.parent;n;n=n.parent) if(owner.has(n)) return n; return null; };
+    const buckets=new Map(), inv=new THREE.Matrix4(), rel=new THREE.Matrix4();
+    g.traverse(o=>{
+      if(!o.isMesh||dyn.has(o)||keep.has(o)||!o.visible||Array.isArray(o.material)||o.material.transparent||o.geometry.groups.length>1) return;
+      for(let n=o.parent;n&&n!==g;n=n.parent) if(!n.visible) return;
+      const p=ownerOf(o); if(!p) return;
+      const key=p.id+'|'+o.material.uuid+'|'+o.castShadow+'|'+o.receiveShadow+'|'+o.renderOrder;
+      (buckets.get(key)||buckets.set(key,{p,mat:o.material,cs:o.castShadow,rs:o.receiveShadow,ro:o.renderOrder,list:[]}).get(key)).list.push(o);
+    });
+    let before=0, after=0;
+    buckets.forEach(b=>{
+      if(b.list.length<2) return;
+      inv.copy(b.p.matrixWorld).invert();
+      const pos=[], nor=[], uv=[], idx=[]; let off=0, hasUV=b.list.some(o=>o.geometry.attributes.uv);
+      b.list.forEach(o=>{
+        const geo=o.geometry.clone(); rel.multiplyMatrices(inv,o.matrixWorld); geo.applyMatrix4(rel);
+        if(!geo.attributes.normal) geo.computeVertexNormals();
+        const P=geo.attributes.position, N=geo.attributes.normal, U=geo.attributes.uv, n=P.count;
+        for(let i=0;i<n;i++){ pos.push(P.getX(i),P.getY(i),P.getZ(i)); nor.push(N.getX(i),N.getY(i),N.getZ(i)); if(hasUV) uv.push(U?U.getX(i):0,U?U.getY(i):0); }
+        if(geo.index){ for(let i=0;i<geo.index.count;i++) idx.push(geo.index.getX(i)+off); } else for(let i=0;i<n;i++) idx.push(i+off);
+        off+=n; geo.dispose();
+      });
+      const mg=new THREE.BufferGeometry(); mg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); mg.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3)); if(hasUV) mg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+      mg.setIndex(off>65535?new THREE.Uint32BufferAttribute(idx,1):new THREE.Uint16BufferAttribute(idx,1));
+      const m=new THREE.Mesh(mg,b.mat); m.castShadow=b.cs; m.receiveShadow=b.rs; m.renderOrder=b.ro; b.p.add(m);
+      b.list.forEach(o=>o.parent.remove(o)); before+=b.list.length; after++;
+    });
+    return {before,after};
+  };
   update(0,0); setView('cut');
-  return {g,anchors,update:(d,t)=>{ update(d,t); settle(); fxStep(); },highlight,setView,detach,fx,restoreAll:()=>{ restoreAll(); resetFx(); }};
+  return {g,mergeStatic,anchors,update:(d,t)=>{ update(d,t); settle(); fxStep(); },highlight,setView,detach,fx,restoreAll:()=>{ restoreAll(); resetFx(); }};
 }
 function pose(e,a,two,time){
   const pin=pinY(a);
@@ -881,6 +933,7 @@ function init(){
   // tiny parts (bolts, pins) leave no visible shadow, so they skip the shadow pass
   const bb=new THREE.Box3(), sz=new THREE.Vector3();
   [eng4.g,eng2.g,out.g].forEach(root=>{ root.updateMatrixWorld(true); root.traverse(o=>{ if(o.isMesh&&o.castShadow){ bb.setFromObject(o); bb.getSize(sz); if(Math.max(sz.x,sz.y,sz.z)<0.09) o.castShadow=false; } }); });
+  window.__merge=out.mergeStatic();
   applyPR=()=>{ renderer.setPixelRatio(PR); const W=view.clientWidth,H=view.clientHeight; if(W&&H) renderer.setSize(W,H); };
   const resize=()=>{ const W=view.clientWidth,H=view.clientHeight; if(!W||!H) return; renderer.setSize(W,H); camera.aspect=W/H; camera.updateProjectionMatrix(); fit(); };
   new ResizeObserver(resize).observe(view); resize();

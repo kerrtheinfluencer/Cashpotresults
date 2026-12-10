@@ -253,6 +253,11 @@ function battery(i,x,z){
   l.position.set(x,0.52,z+0.527); g.add(l);
   const tag=textPlane('B'+(i+1),0.34,0.22,'#12181c','#f2b705');
   tag.rotation.x=-Math.PI/2; tag.position.set(x,1.146,z+0.12); g.add(tag);
+  // charge indicator eye, warning strip and corner reinforcements
+  mesh(new THREE.CylinderGeometry(0.075,0.075,0.02,24), mat('#0f1416',0.5), x+0.43,1.15,z+0.2, g);
+  mesh(new THREE.CylinderGeometry(0.052,0.052,0.026,24), mat('#2fbf71',0.25,0,{emissive:new THREE.Color('#1c8a4f'),emissiveIntensity:0.6}), x+0.43,1.153,z+0.2, g);
+  for(const sx of [-1,1]) for(const sz of [-1,1]) mesh(new THREE.BoxGeometry(0.1,0.82,0.05), body, x+sx*0.8,0.52,z+sz*0.5, g);
+  mesh(new THREE.BoxGeometry(1.2,0.025,0.04), mat('#d9a400',0.4), x,1.01,z+0.545, g);
   post(g, i+'n', x-0.6,1.14,z, false);
   post(g, i+'p', x+0.6,1.14,z, true);
 }
@@ -262,6 +267,7 @@ function outputBox(z){
   lamp=mesh(new THREE.SphereGeometry(0.14,32,20), mat('#8d8a80',0.15,0.1,{emissive:new THREE.Color(0x000000),emissiveIntensity:1.4}), 0,0.55,z-0.31, bench);
   mesh(new THREE.CylinderGeometry(0.09,0.11,0.1,24), mat('#9aa2a7',0.3,0.9), 0,0.45,z-0.31, bench);
   lampLight=new THREE.PointLight(0xffc233,0,3.5); lampLight.position.set(0,0.9,z-0.3); bench.add(lampLight);
+  for(const fx of [-1.05,1.05]) for(const fz of [-0.3,0.3]) mesh(new THREE.CylinderGeometry(0.07,0.08,0.05,16), mat('#101315',0.9), fx,0.025,z+fz, bench);
   post(bench,'On',-0.85,0.42,z,false);
   post(bench,'Op',0.85,0.42,z,true);
   const c=document.createElement('canvas'); c.width=256; c.height=112;
@@ -324,6 +330,12 @@ function drawCables(short){
     fat.userData.wire=i;
     for(const P of [A,B]){
       mesh(new THREE.TorusGeometry(0.075,0.028,10,24), mat('#c9863a',0.3,0.9), P.x,P.y,P.z, cableGroup).rotation.x=Math.PI/2;
+    }
+    // crimped barrel and rubber boot at each end
+    for(const t of [0,1]){
+      const c0=curve.getPoint(t?0.97:0.03), c1=curve.getPoint(t?0.9:0.1), c2=curve.getPoint(t?0.84:0.16);
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([curve.getPoint(t?0.99:0.01),c0,c1]),6,0.066,10), mat('#b9bec2',0.3,0.9), 0,0,0, cableGroup);
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([c1,c2]),4,0.072,10), mat('#101315',0.7), 0,0,0, cableGroup);
     }
   });
   needsDraw=true;

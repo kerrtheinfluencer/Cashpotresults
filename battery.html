@@ -39,6 +39,7 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;
 .q{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:8px;align-items:center}
 input,select{font:500 16px var(--body);padding:7px 9px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-width:0}
 .row{display:flex;gap:6px;flex-wrap:wrap}
+button.opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:10px 14px;line-height:1.3}
 .chk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-bottom:1px solid var(--line);padding-block:4px;font-size:14px}
 .chk b{font-variant-numeric:tabular-nums}
 .ok{color:var(--good)}.no{color:var(--bad)}
@@ -59,6 +60,7 @@ pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;ove
     <a class="navlink" href="engines.html">Boat engines →</a>
     <button id="mLearn" aria-pressed="true">Learn</button>
     <button id="mPractice" aria-pressed="false">Practice</button>
+    <button id="mFault" aria-pressed="false">Faults</button>
     <button id="mTest" aria-pressed="false">Test</button>
   </nav>
 </header>
@@ -166,6 +168,7 @@ const store = {
 };
 let mode='learn', wires=[], count=2, selected=null, locked=false, wasShort=false;
 let practice={n:4}, lesson=0;
+let fl={i:0, tries:0, first:0, solved:0, stage:'dx', peek:false, done:false};
 let test = store.get() || {name:'', i:0, results:[], shorts:0, wires:[]};
 
 const hash = str => { let h=2166136261; for(const c of str){ h^=c.charCodeAt(0); h=Math.imul(h,16777619);} return h>>>0; };
@@ -438,7 +441,7 @@ function tapTerminal(k){
 function verdict(r){
   if(r.short || r.reversed) return 'wrong';
   if(!r.volts || r.used<count) return 'open';
-  const t = mode==='test' && test.name ? TASKS[test.i] : null;
+  const t = mode==='test' && test.name ? TASKS[test.i] : mode==='fault' && FAULTS[fl.i] ? FAULTS[fl.i] : null;
   const right = t ? r.volts===t.s*BATT_V && r.ah===t.p*BATT_AH && r.balanced : r.balanced;
   return right ? 'ok' : 'wrong';
 }
@@ -450,7 +453,7 @@ function changed(lastKey){
   const msg = r.short ? 'SHORT CIRCUIT. On a real bank this arcs and can burst a battery. Remove the faulty cable.'
     : r.reversed ? 'WRONG POLARITY. The output positive and negative are swapped.'
     : v==='wrong' ? 'WRONG CONNECTION. Check how the batteries are joined.' : '';
-  $('alarm').hidden=!msg; $('alarm').textContent=msg;
+  $('alarm').hidden=!msg || (mode==='fault' && fl.stage==='dx'); $('alarm').textContent=msg;
   if(r.short && !wasShort && mode==='test' && !locked) test.shorts++;
   wasShort=r.short;
   if(scene){
@@ -607,21 +610,100 @@ function report(P){
   P.append(row(copy,again), el('p','Send this result to your instructor before starting a new student.','mute'));
 }
 
+
+/* ===== Faults: find what is wrong, then repair it ===== */
+const without=(w,a,b)=>w.filter(x=>!((x[0]===a&&x[1]===b)||(x[0]===b&&x[1]===a)));
+const FAULTS=[
+ {title:'Dead bank', s:3,p:1, symptom:'Three batteries are wired in series. The meter shows no voltage and the lamp stays off.',
+  wires:()=>without(reference(3,1),'0p','1n'),
+  opts:['The output cables are on the wrong studs','A cable between two batteries is missing','All three batteries are flat'], ans:1,
+  why:'In series every battery must be joined + to − in a chain. With one link missing the chain is broken, so no current can flow.'},
+ {title:'Reversed output', s:3,p:1, symptom:'Three batteries in series. The meter shows a negative voltage and the lamp stays off.',
+  wires:()=>reference(3,1).map(x=>x.map(k=>k==='On'?'Op':k==='Op'?'On':k)),
+  opts:['One battery is flat','A cable between batteries is missing','The output cables are swapped: + and − are reversed'], ans:2,
+  why:'A minus sign on the meter means the output polarity is reversed. On a boat this can destroy electronics. Swap the two output cables.'},
+ {title:'Sparks in a parallel bank', s:1,p:3, symptom:'Three batteries should be in parallel. Sparks fly as soon as the last cable is fitted.',
+  wires:()=>without(reference(1,3),'1p','2p').concat([['1p','2n']]),
+  opts:['A + to − cable is shorting a battery','The lamp bulb has blown','A cable is missing between two batteries'], ans:0,
+  why:'In parallel all the + terminals go together and all the − terminals go together. A cable from a + to a − makes a short circuit.'},
+ {title:'Lamp will not light', s:1,p:3, symptom:'Three batteries should be in parallel. The meter reads 12 V but the lamp stays off.',
+  wires:()=>without(reference(1,3),'0p','1p'),
+  opts:['The batteries are wired in series instead of parallel','The output cables are swapped','One battery’s + is not joined to the others'], ans:2,
+  why:'Every battery in a parallel bank needs both its + and its − joined. A battery left out of the circuit is not sharing the load and the bank is not complete.'},
+ {title:'Half the voltage', s:2,p:1, symptom:'Two batteries should give 24 V. The meter reads only 12 V.',
+  wires:()=>without(reference(2,1),'0p','1n').concat([['0p','1p']]),
+  opts:['Two batteries are joined + to + instead of + to −','One battery is flat','The output cables are swapped'], ans:0,
+  why:'To add voltage you join + of one battery to − of the next. Joining + to + puts them against each other, so only one battery counts.'},
+ {title:'A battery left out', s:4,p:1, symptom:'Four batteries should give 48 V. The meter reads 36 V and the lamp stays off.',
+  wires:()=>without(reference(4,1),'1p','2n').concat([['1p','3n']]),
+  opts:['The output cables are swapped','All the batteries are flat','A cable skips a battery, so it is left out of the chain'], ans:2,
+  why:'Each battery adds 12 V only if the chain passes through it. A cable that jumps over a battery leaves it out, so you lose 12 V.'},
+ {title:'Two pairs, not joined', s:2,p:2, symptom:'Four batteries are wired as two series pairs. The meter reads 24 V but the lamp stays off.',
+  wires:()=>without(reference(2,2),'0n','2n'),
+  opts:['The two pairs are not joined together in parallel','The output cables are swapped','The batteries in each pair are the wrong way round'], ans:0,
+  why:'Series-parallel needs the two pairs joined in parallel: − to − and + to +. With one join missing, only one pair is carrying current.'}
+];
+function faultView(){
+  const P=$('panel'); P.innerHTML=''; liveMeter=null;
+  if(fl.i>=FAULTS.length) return faultReport(P);
+  const F=FAULTS[fl.i], n=F.s*F.p, dx=fl.stage==='dx';
+  setLocked(dx); setBench(n, F.wires());
+  P.append(el('p',`Fault ${fl.i+1} of ${FAULTS.length}`,'mute'), el('h2',F.title), el('p',F.symptom));
+  const meter=el('div',null,'meter two'), status=el('p'); P.append(meter);
+  if(dx){
+    liveMeter=r=>{ meter.innerHTML=`<div><small>Meter: volts</small>${!r.short&&r.volts!=null?r.volts+' V':'--'}</div><div><small>Lamp</small>${verdict(r)==='ok'?'On':'Off'}</div>`; };
+    liveMeter(solve(n,F.wires()));
+    P.append(el('h3','What is wrong?'));
+    const msg=el('p','','no');
+    F.opts.forEach((o,k)=>P.append(btn(o,()=>{
+      if(k===F.ans){ if(fl.tries===0) fl.first++; fl.stage='fix'; fl.tries=0; fl.peek=false; fl.done=false; faultView(); }
+      else { fl.tries++; msg.textContent='Not that one. Look at the meter and the cables again.'; }
+    },'opt')));
+    P.append(msg, el('p','Turn the bench with your finger to look closely. Wiring is locked until you name the fault.','mute'));
+    return;
+  }
+  P.append(el('p',`Correct: ${F.opts[F.ans].toLowerCase()}.`,'ok'));
+  P.append(el('p',`Now repair it. Tap a cable to remove it, tap two terminals to add one. Target: ${F.s*BATT_V} V and ${F.p*BATT_A} A.`));
+  const fin=el('div'); fin.hidden=true;
+  fin.append(el('p',F.why), btn(fl.i+1<FAULTS.length?'Next fault':'See results',()=>{ fl.i++; fl.stage='dx'; fl.tries=0; faultView(); },'pri'));
+  liveMeter=r=>{
+    const v=verdict(r), ok=v==='ok';
+    meter.innerHTML=`<div><small>Meter: volts</small>${!r.short&&r.volts!=null?r.volts+' V':'--'}</div><div><small>Meter: amps</small>${ok?bankAmps(r)+' A':'0 A'}</div>`;
+    status.textContent=ok?'Fixed. Current is flowing.':v==='wrong'?'Still wrong.':'Not finished yet.'; status.className=ok?'ok':v==='wrong'?'no':'mute';
+    if(ok && !fl.done){ fl.done=true; if(!fl.peek) fl.solved++; }
+    fin.hidden=!ok;
+  };
+  liveMeter(solve(n,wires));
+  P.append(status, row(
+    btn('Start again',()=>setBench(n,F.wires())),
+    btn('Show correct wiring',()=>{ fl.peek=true; setBench(n,reference(F.s,F.p)); })
+  ), fin);
+}
+function faultReport(P){
+  setLocked(true); setBench(4, reference(2,2));
+  const N=FAULTS.length;
+  P.append(el('h2','Fault-finding results'), el('div',`${fl.solved} / ${N}`,'score'),
+    el('p',`Repaired without showing the answer: ${fl.solved} of ${N}. Named the fault on the first try: ${fl.first} of ${N}.`),
+    el('p','When a bank misbehaves, read the meter first. No voltage means a broken chain, a negative reading means swapped outputs, and sparks mean a + joined to a −.','mute'),
+    btn('Try again',()=>{ fl={i:0,tries:0,first:0,solved:0,stage:'dx',peek:false,done:false}; faultView(); },'pri'));
+}
+
 /* ===== Mode switching ===== */
 function go(m){
   mode=m; liveMeter=null;
-  [['mLearn','learn'],['mPractice','practice'],['mTest','test']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
-  ({learn, practice:practiceView, test:testView})[m]();
+  [['mLearn','learn'],['mPractice','practice'],['mFault','fault'],['mTest','test']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
+  ({learn, practice:practiceView, fault:faultView, test:testView})[m]();
 }
 // Leaving a test in progress is blocked so answers cannot be looked up mid-task
 const guard=fn=>()=>{ if(mode==='test' && test.name && test.i<TASKS.length){ $('hint').textContent='Finish the test before opening Learn or Practice.'; return; } fn(); };
 $('mLearn').onclick=guard(()=>go('learn'));
 $('mPractice').onclick=guard(()=>go('practice'));
+$('mFault').onclick=guard(()=>go('fault'));
 $('mTest').onclick=()=>go('test');
 
 try{ if(!window.THREE) throw 0; initScene(); }
 catch(e){ scene=null; $('hint').textContent='The 3D bench could not start. Check your internet connection and that WebGL is enabled, then reload.'; }
-go(test.name && test.i<TASKS.length ? 'test' : 'learn');
+go(test.name && test.i<TASKS.length ? 'test' : location.hash==='#faults' ? 'fault' : 'learn');
 </script>
 
 </body>

@@ -7,3 +7,5 @@ Home screen (`index.html`), 3D battery wiring lab and graded test (`battery.html
 ## Layout
 
 Home (`index.html`) groups the lab as Learn (4-stroke, 2-stroke, outboard), Practise (batteries, service order, find the fault) and Test (quiz). Engine tabs follow the same order and update the address (`engines.html#outboard`, `#service`, `#fault`, `#four`, `#two`, `#quiz`) so a tab can be bookmarked or shared.
+
+Battery lab modes: Learn, Practice, Faults (find and repair 7 wiring faults; `battery.html#faults`) and a graded Test.

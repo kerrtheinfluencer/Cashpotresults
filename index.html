@@ -6,43 +6,105 @@
 <title>Marine Tech Lab</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
-:root{--bg:#f5f5f7;--fg:#1d1d1f;--mute:#6e6e73;--card:#fff;--line:#ececf0;--go:#f2f2f5;--dk:#0e151d;--dkfg:#fff;--dkmute:#a9b4c2;--gold:#ffb020}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f7;--mute:#a1a1a6;--card:#1c1c1e;--line:#2c2c2e;--go:#2c2c2e;--dk:#16202b}}
+:root{--bg:#f5f5f7;--fg:#1d1d1f;--mute:#6e6e73;--card:#fff;--line:#ececf0;--go:#fff;--dk:#0e151d;--dkfg:#fff;--dkmute:#a9b4c2;--gold:#ffb020;
+--t1:#fff1d6;--t2:#ffe4e0;--t3:#e1ecff;--t4:#dff3e7;--t1f:#7a4b00;--t2f:#8e2a1f;--t3f:#1f4a9c;--t4f:#1d6a3c;--glow:rgba(255,176,32,.16)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f7;--mute:#a1a1a6;--card:#1c1c1e;--line:#2c2c2e;--go:#2c2c2e;--dk:#16202b;
+--t1:#3a2c10;--t2:#3d1f1b;--t3:#17284a;--t4:#14301f;--t1f:#ffcf7a;--t2f:#ff9d90;--t3f:#9cc0ff;--t4f:#8fdcae;--glow:rgba(255,176,32,.10)}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(ellipse 80% 340px at 50% -80px,var(--glow),transparent 70%);background-repeat:no-repeat}
 .d{font-family:'Inter Tight',Inter,-apple-system,system-ui,sans-serif;letter-spacing:-0.03em}
 .wrap{max-width:1200px;margin:0 auto;padding:0 max(24px,env(safe-area-inset-right,0px)) 56px max(24px,env(safe-area-inset-left,0px))}
-header{height:64px;display:flex;align-items:center}
+header{height:64px;display:flex;align-items:center;gap:10px}
 header span{font-size:20px;font-weight:700}
+header svg{flex:0 0 auto}
 h1{margin:12px 0 32px;font-size:clamp(34px,6vw,60px);line-height:1.05;font-weight:700}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-a.tile{display:flex;flex-direction:column;justify-content:space-between;gap:36px;min-height:200px;padding:28px;border-radius:26px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;transition:box-shadow .15s,transform .15s}
-a.tile:hover{box-shadow:0 8px 30px rgba(0,0,0,.12)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+a.tile{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:28px;min-height:230px;padding:28px;border-radius:28px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;transition:box-shadow .15s,transform .15s;grid-column:span 3}
+a.tile:hover{box-shadow:0 10px 34px rgba(0,0,0,.14)}
 a.tile:active{transform:scale(.99)}
 a.tile:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+a.big{grid-column:span 6;min-height:340px}
 a.dark{background:var(--dk);border-color:var(--dk);color:var(--dkfg)}
-.name{font-size:30px;font-weight:600}
-.row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+a.dark.b1{background:radial-gradient(ellipse at 78% 30%,#24415f 0%,var(--dk) 68%)}
+a.dark.b2{background:radial-gradient(ellipse at 78% 35%,#4a3410 0%,var(--dk) 68%)}
+a.t1{background:var(--t1);border-color:transparent}a.t2{background:var(--t2);border-color:transparent}a.t3{background:var(--t3);border-color:transparent}a.t4{background:var(--t4);border-color:transparent}
+.art{position:absolute;pointer-events:none}
+.art.sm{top:auto!important;bottom:-14px;right:-14px!important;opacity:.55}
+.txt{position:relative;z-index:1}
+.name{font-size:30px;font-weight:600;line-height:1.1}
+a.big .name{font-size:42px}
+.row{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
 .sub{font-size:17px;color:var(--mute)}
 a.dark .sub{color:var(--dkmute)}
-.go{flex:0 0 auto;width:44px;height:44px;border-radius:22px;background:var(--go);display:flex;align-items:center;justify-content:center}
-a.dark .go{background:rgba(255,255,255,.14)}
+a.t1 .sub{color:var(--t1f)}a.t2 .sub{color:var(--t2f)}a.t3 .sub{color:var(--t3f)}a.t4 .sub{color:var(--t4f)}
+.go{flex:0 0 auto;width:44px;height:44px;border-radius:22px;background:var(--go);display:flex;align-items:center;justify-content:center;color:var(--fg)}
+a.dark .go{background:rgba(255,255,255,.16);color:#fff}
 footer{margin-top:32px;font-size:13px;color:var(--mute)}
-@media (max-width:640px){a.tile{min-height:132px;padding:22px;gap:20px}.name{font-size:26px}}
+@media (max-width:900px){a.tile{grid-column:span 6}a.big{grid-column:span 12}}
+@media (max-width:560px){a.tile,a.big{grid-column:span 12;min-height:150px;padding:22px;gap:18px}.name,a.big .name{font-size:26px}a.big{min-height:240px}a.b2 .art{top:70px!important;height:150px!important;right:28px!important}}
 </style>
 </head>
 <body>
 <div class="wrap">
-<header><span class="d">Marine Tech Lab</span></header>
+<header>
+<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#0e151d"/><rect x="8" y="9" width="14" height="14" rx="3" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M13 9V6M17 9V6" stroke="#ffb020" stroke-width="2" stroke-linecap="round"/><path d="M12 16h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+<span class="d">Marine Tech Lab</span>
+</header>
 <main>
 <h1 class="d">What do you want to practise?</h1>
 <div class="grid">
-<a class="tile dark" href="battery.html"><div class="name d">Batteries</div><div class="row"><span class="sub">Wire to a target</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
-<a class="tile dark" href="engines.html#outboard"><div class="name d">Outboard engine</div><div class="row"><span class="sub">Look inside</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
-<a class="tile" href="engines.html#service"><div class="name d">Service order</div><div class="row"><span class="sub">Strip it down</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
-<a class="tile" href="engines.html#fault"><div class="name d">Find the fault</div><div class="row"><span class="sub">Fix the engine</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
-<a class="tile" href="engines.html#four"><div class="name d">4-stroke</div><div class="row"><span class="sub">How it runs</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
-<a class="tile" href="engines.html#two"><div class="name d">2-stroke</div><div class="row"><span class="sub">How it runs</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div></a>
+
+<a class="tile big dark b1" href="battery.html">
+<svg class="art" style="right:20px;top:20px;width:min(62%,420px)" viewBox="0 0 420 260" aria-hidden="true">
+<defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d5a68"/><stop offset="1" stop-color="#1b232c"/></linearGradient><radialGradient id="gl1"><stop offset="0" stop-color="#5aa2ff" stop-opacity=".55"/><stop offset="1" stop-color="#5aa2ff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="210" cy="130" rx="200" ry="110" fill="url(#gl1)"/>
+<g><rect x="40" y="86" width="150" height="130" rx="16" fill="url(#bg1)"/><rect x="40" y="132" width="150" height="34" fill="#f5a300"/><rect x="66" y="70" width="26" height="18" rx="3" fill="#e5484d"/><rect x="138" y="70" width="26" height="18" rx="3" fill="#9aa5b3"/><text x="115" y="156" text-anchor="middle" font-family="Inter Tight" font-weight="700" font-size="20" fill="#1d1d1f">12 V</text></g>
+<g><rect x="230" y="86" width="150" height="130" rx="16" fill="url(#bg1)"/><rect x="230" y="132" width="150" height="34" fill="#f5a300"/><rect x="256" y="70" width="26" height="18" rx="3" fill="#e5484d"/><rect x="328" y="70" width="26" height="18" rx="3" fill="#9aa5b3"/><text x="305" y="156" text-anchor="middle" font-family="Inter Tight" font-weight="700" font-size="20" fill="#1d1d1f">12 V</text></g>
+<path d="M151 70 C175 20 255 20 269 70" fill="none" stroke="#ffb020" stroke-width="7" stroke-linecap="round"/>
+<g fill="#7db6ff"><circle cx="178" cy="36" r="5"/><circle cx="210" cy="26" r="5"/><circle cx="242" cy="36" r="5"/></g>
+</svg>
+<div class="txt"><div class="name d">Batteries</div></div>
+<div class="row"><span class="sub">Wire to a target. See it work.</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
+<a class="tile big dark b2" href="engines.html#outboard">
+<svg class="art" style="right:36px;top:12px;height:calc(100% - 24px);max-height:330px" viewBox="0 0 260 440" aria-hidden="true">
+<defs><linearGradient id="cw2" x1="0" x2="1"><stop offset="0" stop-color="#2b3642"/><stop offset=".45" stop-color="#6b7d94"/><stop offset="1" stop-color="#1a222b"/></linearGradient><linearGradient id="md2" x1="0" x2="1"><stop offset="0" stop-color="#3a4654"/><stop offset=".5" stop-color="#8e9cb0"/><stop offset="1" stop-color="#2a333d"/></linearGradient><linearGradient id="gc2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b7c2d0"/><stop offset="1" stop-color="#4a5666"/></linearGradient></defs>
+<rect x="30" y="150" width="30" height="130" rx="7" fill="#586678"/><rect x="56" y="176" width="40" height="14" rx="7" fill="#7b8a9d"/><rect x="6" y="104" width="62" height="12" rx="6" fill="#222c36"/>
+<path d="M78 24 C78 6 182 6 182 24 L196 132 C198 152 62 152 64 132 Z" fill="url(#cw2)"/><path d="M92 22 C100 14 120 12 130 14 L124 130 L84 130 Z" fill="#fff" opacity=".09"/><path d="M66 112 L194 112 L196 126 L64 126 Z" fill="#f5a300"/>
+<path d="M84 150 L176 150 L168 300 L92 300 Z" fill="url(#md2)"/><rect x="72" y="298" width="116" height="9" rx="4.5" fill="#d3dae3"/>
+<rect x="108" y="306" width="44" height="36" fill="url(#gc2)"/><ellipse cx="130" cy="348" rx="60" ry="21" fill="url(#gc2)"/><path d="M112 362 L148 362 L140 414 L116 414 Z" fill="#3b5fa8"/>
+<ellipse cx="196" cy="326" rx="7" ry="22" fill="#dfe5ec" transform="rotate(14 196 326)"/><ellipse cx="196" cy="370" rx="7" ry="22" fill="#c4ccd6" transform="rotate(-14 196 370)"/><circle cx="192" cy="348" r="9" fill="#f5a300"/>
+</svg>
+<div class="txt"><div class="name d">Outboard engine</div></div>
+<div class="row"><span class="sub">Look inside. 43 labelled parts.</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
+<a class="tile t1" href="engines.html#service">
+<svg class="art sm" style="right:18px;top:18px" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="38" fill="none" stroke="#e8a020" stroke-width="16" stroke-dasharray="10.4 10.4" opacity=".9"/><circle cx="60" cy="60" r="34" fill="#e8a020"/><circle cx="60" cy="60" r="14" fill="var(--t1)"/><path d="M60 8 v-0" stroke="none"/></svg>
+<div class="txt"><div class="name d">Service order</div></div>
+<div class="row"><span class="sub">Strip it down</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
+<a class="tile t2" href="engines.html#fault">
+<svg class="art sm" style="right:18px;top:20px" width="130" height="100" viewBox="0 0 130 100" aria-hidden="true"><path d="M12 84 A53 53 0 0 1 118 84" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="14" stroke-linecap="round"/><path d="M84 36 A53 53 0 0 1 118 84" fill="none" stroke="#e5484d" stroke-width="14" stroke-linecap="round"/><path d="M65 84 L98 46" stroke="#1d1d1f" stroke-width="5" stroke-linecap="round"/><circle cx="65" cy="84" r="9" fill="#1d1d1f"/></svg>
+<div class="txt"><div class="name d">Find the fault</div></div>
+<div class="row"><span class="sub">Fix the engine</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
+<a class="tile t3" href="engines.html#four">
+<svg class="art sm" style="right:22px;top:16px" width="100" height="120" viewBox="0 0 100 120" aria-hidden="true"><rect x="22" y="6" width="56" height="74" rx="8" fill="none" stroke="#3b6fd0" stroke-width="5"/><rect x="26" y="40" width="48" height="22" rx="4" fill="#3b6fd0"/><path d="M50 62 V104" stroke="#3b6fd0" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="108" r="9" fill="#3b6fd0"/></svg>
+<div class="txt"><div class="name d">4-stroke</div></div>
+<div class="row"><span class="sub">How it runs</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
+<a class="tile t4" href="engines.html#two">
+<svg class="art sm" style="right:22px;top:16px" width="100" height="120" viewBox="0 0 100 120" aria-hidden="true"><rect x="22" y="6" width="56" height="74" rx="8" fill="none" stroke="#2a8a54" stroke-width="5"/><rect x="26" y="26" width="48" height="22" rx="4" fill="#2a8a54"/><path d="M22 58 h-14 M78 58 h14" stroke="#2a8a54" stroke-width="5" stroke-linecap="round"/><path d="M50 48 V104" stroke="#2a8a54" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="108" r="9" fill="#2a8a54"/></svg>
+<div class="txt"><div class="name d">2-stroke</div></div>
+<div class="row"><span class="sub">How it runs</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
 </div>
 </main>
 <footer>Training models for teaching. Follow the maker's manual on real engines.</footer>

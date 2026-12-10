@@ -77,8 +77,8 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
     <button id="t4" aria-pressed="true">4-stroke</button>
     <button id="t2" aria-pressed="false">2-stroke</button>
     <button id="tO" aria-pressed="false">Outboard</button>
-    <button id="tF" aria-pressed="false">Faults</button>
     <button id="tA" aria-pressed="false">Service</button>
+    <button id="tF" aria-pressed="false">Faults</button>
     <button id="tQ" aria-pressed="false">Quiz</button>
   </nav>
 </header>
@@ -1125,6 +1125,7 @@ function syncChips(){
 }
 function go(m){
   mode=m; sys='all'; look='cut'; picked=[]; onPick=null; focus=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
+  try{ history.replaceState(null,'',({'4':'#four','2':'#two','O':'#outboard','F':'#fault','A':'#service','Q':'#quiz'})[m]); }catch(e){}
   [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
   if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
   const eng=m==='4'||m==='2';
@@ -1149,7 +1150,7 @@ $('cam').onclick=fit;
 $('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
 try{ if(!window.THREE) throw 0; init(); }
 catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }
-go(({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); setPlay(playing);
+go(({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); addEventListener('hashchange',()=>{const m=({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]; if(m&&m!==mode) go(m);}); setPlay(playing);
 let prev=0, spin=0, time=0;
 requestAnimationFrame(function loop(now){
   requestAnimationFrame(loop);

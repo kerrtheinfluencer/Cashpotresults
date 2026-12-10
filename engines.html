@@ -99,9 +99,14 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
 
 /* spotlight: everything except the chosen part fades back */
 #labels button{transition:opacity .25s}
-#labels button.dim{opacity:.28}
+#labels button.dim{opacity:.1}
 #leads g{transition:opacity .25s}
-#leads g.dim{opacity:.15}
+#leads g.dim{opacity:.05}
+#ring{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3}
+#ring::before,#ring::after{content:"";position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;border:3px solid #ff8a00;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 0 14px 3px rgba(255,138,0,.6)}
+#ring::after{animation:ringp 1.4s ease-out infinite;box-shadow:none;opacity:.8}
+@keyframes ringp{from{transform:scale(.6);opacity:.9}to{transform:scale(1.9);opacity:0}}
+@media(prefers-reduced-motion:reduce){#ring::after{animation:none}}
 </style>
 </head>
 <body>
@@ -669,14 +674,14 @@ function outboard(){
   };
   const ALIAS={'Spark plugs and coils':['Spark plugs','Ignition coils'],'Fuel system':['Fuel filter','Fuel pump','Carburettors'],'Water tube and tell-tale':['Tell-tale','Water tube'],'Powerhead':['Cylinder block','Cylinder head','Pistons']};
   let lastHl=null, curV='cut';
-  const FADE=0.13;
+  const FADE=0.42;
   const highlight=name=>{
     lastHl=name; const on=name?(ALIAS[name]||[name]):[];
     Object.entries(parts).forEach(([k,rec])=>{
       const sel=on.includes(k), fade=on.length>0&&!sel;
       rec.groups.forEach(p=>p.traverse(o=>{ if(!o.isMesh) return; const ms=Array.isArray(o.material)?o.material:[o.material];
         ms.forEach(m=>{
-          if(m.emissive){ m.emissive.setHex(sel?0xff8a00:0x000000); m.emissiveIntensity=0.6; }
+          if(m.emissive){ m.emissive.setHex(sel?0xff8a00:0x000000); m.emissiveIntensity=sel?0.95:0.6; }
           const u=m.userData;
           if(fade){ if(!u.__s) u.__s={t:m.transparent,o:m.opacity,d:m.depthWrite}; m.transparent=true; m.opacity=Math.min(u.__s.o,FADE); m.depthWrite=false; m.needsUpdate=true; }
           else if(u.__s){ m.transparent=u.__s.t; m.opacity=u.__s.o; m.depthWrite=u.__s.d; delete u.__s; m.needsUpdate=true; }
@@ -759,7 +764,7 @@ let focus=null; const vc={ok:0,x:0,y:0,h:1,w:1};
 const PAN={x:0,y:0,z:0};
 const target=()=>focus||(isOut()?SYS[sys]:VIEWS[mode==='2'?'2':'4']);
 const viewBox=()=>vc.ok?vc:target();
-function focusOn(name){ focus=null; const a=name&&out&&out.anchors.find(q=>q.key===name); if(a){ const p=a.live?a.live():a.pos; focus={x:p.x,y:p.y,h:1.9,w:2.2}; } vc.moving=true; }
+function focusOn(name){ focus=null; const a=name&&out&&out.anchors.find(q=>q.key===name); if(a){ const p=a.live?a.live():a.pos; focus={x:p.x,y:p.y,h:1.4,w:1.6}; } vc.moving=true; }
 function stepView(){ if(!vc.ok||!vc.moving) return; const t=target(); let mv=false; ['x','y','h','w'].forEach(k=>{ const d=t[k]-vc[k]; if(Math.abs(d)>0.002){ vc[k]+=d*0.1; mv=true; } else vc[k]=t[k]; }); vc.moving=mv; fit(true); }
 function place(){
   const v=viewBox();
@@ -793,10 +798,18 @@ function pick(name){
   picked=name?[name]:[];
   if(isOut()&&out) picked=out.highlight(name);
   labelSet.forEach(it=>{ const on=picked.includes(it.a.key); it.btn.classList.toggle('sel',on); it.g.classList.toggle('sel',on); const dim=picked.length>0&&!on; it.btn.classList.toggle('dim',dim); it.g.classList.toggle('dim',dim); if(on) $('leads').append(it.g); });
+  if(isOut()) focusOn(name);
   if(onPick) onPick(name);
   if(name&&innerWidth<=820){ const r=$('view').getBoundingClientRect(); if(r.top<90||r.bottom>innerHeight) $('view').scrollIntoView({behavior:'smooth',block:'start'}); }
 }
 const proj=new THREE.Vector3();
+let ringEl=null;
+function drawRing(){
+  if(!ringEl){ ringEl=document.createElement('div'); ringEl.id='ring'; ringEl.hidden=true; $('view').append(ringEl); }
+  const it=labelSet.find(q=>picked.includes(q.a.key)&&!q.btn.hidden&&q.end);
+  if(!it){ ringEl.hidden=true; return; }
+  ringEl.hidden=false; ringEl.style.transform='translate('+it.end[0]+'px,'+it.end[1]+'px)';
+}
 function drawLabels(){
   if(!labelSet.length) return;
   const W=$('view').clientWidth, H=$('view').clientHeight, narrow=W<520, vis=[];
@@ -1226,7 +1239,7 @@ requestAnimationFrame(function loop(now){
   else out.update(spin,time);
   stepView();
   renderer.render(scene,camera);
-  drawLabels();
+  drawLabels(); drawRing();
 });
 </script>
 </body>

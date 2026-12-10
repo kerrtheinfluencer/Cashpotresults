@@ -27,9 +27,20 @@ main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;
 .stage{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);display:flex;flex-direction:column;gap:8px;min-width:0;z-index:2}
 #view{position:relative;height:min(74vh,640px);background:var(--bench);border:1px solid var(--line);border-radius:8px;overflow:hidden;touch-action:none}
 #view canvas{display:block;cursor:pointer}
-#hint{position:absolute;left:8px;right:8px;top:8px;pointer-events:none;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;opacity:.94}
+#hint{position:absolute;left:8px;top:8px;max-width:calc(100% - 16px);pointer-events:none;font-size:12px;line-height:1.3;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px;opacity:.92}
 #alarm{position:absolute;left:8px;right:8px;bottom:8px;background:#a81f16;color:#fff;border-radius:6px;padding:8px 12px;font-weight:600;font-size:14px}
-.tools{display:flex;gap:6px;flex-wrap:wrap}
+.tools{display:flex;gap:6px}
+.tools button{flex:1;padding:7px 6px;font-size:13px;white-space:nowrap}
+.links{display:flex;gap:6px}
+@media(max-width:480px){h1{font-size:21px}.navlink{padding:6px 8px!important}header{flex-wrap:nowrap;gap:8px}}
+.navlink{font-size:13px!important;padding:6px 10px!important}
+nav.seg{display:flex;gap:0;margin-bottom:10px}
+nav.seg button{flex:1;border-radius:0;margin-left:-1px;padding:9px 4px;white-space:nowrap}
+nav.seg button:first-child{border-radius:8px 0 0 8px;margin-left:0}
+nav.seg button:last-child{border-radius:0 8px 8px 0}
+nav.seg button[aria-pressed="true"]{position:relative;z-index:1}
+details.more>summary{cursor:pointer;font:600 14px var(--body);color:var(--mute);padding:4px 0}
+
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .mute{color:var(--mute);font-size:13.5px}
 .meter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#33444b;border-radius:6px;overflow:hidden}
@@ -55,22 +66,21 @@ pre{background:var(--bg);border-radius:6px;padding:10px;white-space:pre-wrap;ove
 
 <header>
   <h1>Battery Bank Lab</h1>
-  <nav aria-label="Mode">
-    <a class="navlink" href="index.html">← Home</a>
-    <a class="navlink" href="engines.html">Boat engines →</a>
-    <button id="mLearn" aria-pressed="true">Learn</button>
-    <button id="mPractice" aria-pressed="false">Practice</button>
-    <button id="mFault" aria-pressed="false">Faults</button>
-    <button id="mTest" aria-pressed="false">Test</button>
-  </nav>
+  <div class="links"><a class="navlink" href="engines.html">Engines</a><a class="navlink" href="index.html">← Home</a></div>
 </header>
+<nav class="seg" aria-label="Mode">
+  <button id="mLearn" aria-pressed="true">Learn</button>
+  <button id="mPractice" aria-pressed="false">Practice</button>
+  <button id="mFault" aria-pressed="false">Faults</button>
+  <button id="mTest" aria-pressed="false">Test</button>
+</nav>
 <main>
   <section class="stage">
     <div id="view"><div id="hint">Loading the bench…</div><div id="alarm" role="alert" hidden></div></div>
     <div class="tools">
-      <button id="undo">Undo cable</button>
-      <button id="clear">Remove all cables</button>
-      <button id="reset">Reset camera</button>
+      <button id="undo">Undo</button>
+      <button id="clear">Clear all</button>
+      <button id="reset">Reset view</button>
     </div>
   </section>
   <section class="panel" id="panel"></section>
@@ -427,7 +437,7 @@ function bindPointer(){
 const termName = k => (k[0]==='O'?'Output':'B'+(+k.slice(0,-1)+1)) + (k.endsWith('p')?' +':' −');
 function select(k){
   selected=k; if(ring){ ring.visible=!!k; if(k) ring.position.copy(terminals[k]).y-=0.05; needsDraw=true; }
-  $('hint').textContent = locked ? 'Wiring is locked. Drag to rotate, two fingers to move.' : k ? termName(k)+' selected. Tap a second terminal.' : 'Tap two terminals to run a cable. Tap a cable to remove it. Drag to rotate, two fingers to move.';
+  $('hint').textContent = locked ? 'Wiring is locked. Drag to look around.' : k ? termName(k)+' selected. Tap another terminal.' : 'Tap two terminals to run a cable. Tap a cable to remove it.';
 }
 function tapTerminal(k){
   if(locked) return;
@@ -498,10 +508,12 @@ function learn(){
   P.append(row(...LESSONS.map((l,i)=>{ const b=btn(l.name,()=>{lesson=i;learn();}); b.setAttribute('aria-pressed',i===lesson); return b; })));
   P.append(el('p',`<b>${L.rule}</b>`), el('p',L.why));
   L.f.forEach(t=>P.append(el('div',t,'f')));
-  P.append(el('p',`In this lab every battery is ${BATT_V} V and supplies ${BATT_A} A. On a real boat the current also depends on the equipment connected.`,'mute'));
-  P.append(el('p','Blue dots show conventional current, leaving positive and returning to negative. Sparks mean the connection is wrong.','mute'));
-  P.append(el('h3','Safety'));
-  P.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, and never join the + of a battery or series bank straight to its own −.','mute'));
+  const more=el('details',null,'more'); more.append(el('summary','Notes and safety'));
+  more.append(el('p',`In this lab every battery is ${BATT_V} V and supplies ${BATT_A} A. On a real boat the current also depends on the equipment connected.`,'mute'));
+  more.append(el('p','Blue dots show conventional current, leaving positive and returning to negative. Sparks mean the connection is wrong.','mute'));
+  more.append(el('h3','Safety'));
+  more.append(el('p','Wear eye protection, remove rings and watches, use insulated tools, and never join the + of a battery or series bank straight to its own −.','mute'));
+  P.append(more);
 }
 
 /* ===== Practice ===== */

@@ -107,6 +107,7 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
 #ring::after{animation:ringp 1.4s ease-out infinite;box-shadow:none;opacity:.8}
 @keyframes ringp{from{transform:scale(.6);opacity:.9}to{transform:scale(1.9);opacity:0}}
 @media(prefers-reduced-motion:reduce){#ring::after{animation:none}}
+.grp>table{margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -126,7 +127,7 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
     <div id="view"><svg id="leads" aria-hidden="true"></svg><div id="labels"></div><div id="badge">Loading…</div><div id="tip" role="status"></div></div>
     <div class="row chips" id="look" hidden><button data-v="cut">Cutaway</button><button data-v="full">Complete engine</button><button data-v="xray">X-ray</button></div>
     <div class="row chips" id="sys" hidden><button data-v="all">All parts</button><button data-v="P">Powerhead</button><button data-v="F">Fuel &amp; spark</button><button data-v="C">Cooling</button><button data-v="D">Drive</button></div>
-    <p class="mute hintline">Drag to turn &middot; two fingers (or Shift-drag) to move &middot; pinch or scroll to zoom &middot; double-tap to reset</p>
+    <p class="mute hintline">Drag to turn &middot; two fingers to move &middot; pinch to zoom</p>
     <div class="row"><button id="play">Pause</button><button id="step">Next stroke</button><button id="cam">Reset view</button><button id="lab">Hide labels</button></div>
     <label>Speed<input id="speed" type="range" min="10" max="360" value="90"></label>
     <label id="angleRow">Crank angle<input id="angle" type="range" min="0" max="719" value="0"></label>
@@ -911,11 +912,12 @@ function enginePanel(two){
   P.append(el('h2',two?'2-stroke cycle':'4-stroke cycle'),
     el('p',two?'One power stroke every <b>1 turn</b> of the crankshaft. Ports in the cylinder wall do the job of valves.':'One power stroke every <b>2 turns</b> of the crankshaft. Valves control what goes in and out.'),
     name,text,states);
-  P.append(el('h3','On the boat'));
-  P.append(el('p',two?'Oil is mixed with the fuel, or injected by an oil pump, because the mixture passes through the crankcase. Use the oil type and ratio in the engine maker\'s manual. Too little oil can seize the engine.':'Engine oil stays in its own sump and does not mix with the fuel. Check the dipstick before use and change the oil and filter as the manual says.'));
-  P.append(el('h3','Compare'));
-  P.append(el('table','<tr><th></th><th>2-stroke</th><th>4-stroke</th></tr><tr><td>Turns per power stroke</td><td>1</td><td>2</td></tr><tr><td>Weight for the same power</td><td>Usually lighter</td><td>Usually heavier</td></tr><tr><td>Parts</td><td>Fewer, simpler</td><td>More: valves, camshaft</td></tr><tr><td>Fuel use and smoke</td><td>Often higher, especially older carburetted types</td><td>Usually lower and quieter</td></tr>'));
-  P.append(el('p','This is a single cylinder in slow motion. Timing angles are typical teaching values and differ between engines.','mute'));
+  const MORE=document.createElement('details'); MORE.className='grp'; MORE.innerHTML='<summary><span>More</span><small>on the boat, 2-stroke vs 4-stroke</small></summary>'; P.append(MORE);
+  MORE.append(el('h3','On the boat'));
+  MORE.append(el('p',two?'Oil is mixed with the fuel, or injected by an oil pump, because the mixture passes through the crankcase. Use the oil type and ratio in the engine maker\'s manual. Too little oil can seize the engine.':'Engine oil stays in its own sump and does not mix with the fuel. Check the dipstick before use and change the oil and filter as the manual says.'));
+  MORE.append(el('h3','Compare'));
+  MORE.append(el('table','<tr><th></th><th>2-stroke</th><th>4-stroke</th></tr><tr><td>Turns per power stroke</td><td>1</td><td>2</td></tr><tr><td>Weight for the same power</td><td>Usually lighter</td><td>Usually heavier</td></tr><tr><td>Parts</td><td>Fewer, simpler</td><td>More: valves, camshaft</td></tr><tr><td>Fuel use and smoke</td><td>Often higher, especially older carburetted types</td><td>Usually lower and quieter</td></tr>'));
+  MORE.append(el('p','This is a single cylinder in slow motion. Timing angles are typical teaching values and differ between engines.','mute'));
   let last='';
   live=()=>{
     const a=two?angle%360:angle; let n,t,list;
@@ -1211,7 +1213,7 @@ function go(m){
   [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
   if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
   const eng=m==='4'||m==='2';
-  $('step').hidden=!eng; $('angleRow').hidden=!eng; $('lab').hidden=m==='Q';
+  $('speed').parentElement.hidden=(m==='F'||m==='A'); $('step').hidden=!eng; $('angleRow').hidden=!eng; $('lab').hidden=m==='Q';
   $('look').hidden=$('sys').hidden=m!=='O'; $('view').classList.toggle('tall',m==='O'); syncChips();
   $('angle').max=m==='2'?359:719; angle%=m==='2'?360:720;
   // the quiz hides the moving model so it cannot be used to read off answers

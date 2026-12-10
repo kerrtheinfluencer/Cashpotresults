@@ -341,12 +341,12 @@ function outboard(){
   const clamp=(p,x,y,z,r)=>{ add(p,new THREE.TorusGeometry(r,0.008,8,24),p.m('steel'),x,y,z).rotation.y=Math.PI/2; add(p,rbox(0.018,0.018,0.018,0.003),p.m('steel'),x,y+r,z); };
   const profile=(pts,depth,bev)=>{
     const s=new THREE.Shape(); s.moveTo(pts[0][0],pts[0][1]); s.splineThru(pts.slice(1).concat([pts[0]]).map(a=>new THREE.Vector2(a[0],a[1])));
-    const geo=new THREE.ExtrudeGeometry(s,{depth,bevelEnabled:true,bevelThickness:bev,bevelSize:bev,bevelOffset:-bev,bevelSegments:12,curveSegments:64});
+    const geo=new THREE.ExtrudeGeometry(s,{depth,bevelEnabled:true,bevelThickness:bev,bevelSize:bev,bevelOffset:-bev,bevelSegments:5,curveSegments:26});
     geo.translate(0,0,-depth/2); return {geo,s};
   };
   // red line round every cut face, as on a workshop cutaway
   const edgeMat=std('#e0421f',0.4,0.2);
-  const edge=(pts,closed)=>add(edges,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,closed,'centripetal'),240,0.012,8,closed),edgeMat);
+  const edge=(pts,closed)=>add(edges,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,closed,'centripetal'),160,0.012,8,closed),edgeMat);
   const outline=s=>{ const pts=s.getSpacedPoints(180).map(v=>V(v.x,v.y,0.002)); pts.pop(); edge(pts,true); };
   const shell=(p,geo,color='#17426b')=>{ const o=add(p,geo,p.paint(color)), i=add(p,geo,p.lining()); i.castShadow=false; shells.push({o,i}); return o; };
 
@@ -822,6 +822,8 @@ function drawLabels(){
     if(!it.w){ it.w=it.btn.offsetWidth; it.h=it.btn.offsetHeight; it.key=''; }
     it.rest=screen(a.pos); it.end=a.live?screen(a.live()):it.rest; vis.push(it);
   });
+  const sig=W+'x'+H+'|'+vis.map(it=>it.a.key+Math.round(it.rest[0]*4)+','+Math.round(it.rest[1]*4)+','+Math.round(it.end[0]*4)+','+Math.round(it.end[1]*4)).join(';');
+  if(sig===lastSig) return; lastSig=sig;
   vis.sort((p,q)=>p.rest[0]-q.rest[0]);
   const half=Math.ceil(vis.length/2);
   [vis.slice(0,half),vis.slice(half)].forEach((list,side)=>{
@@ -853,10 +855,11 @@ function drawLabels(){
 }
 
 /* ---- Renderer, studio lighting, pointer control ---- */
+let PR0=2, PR=2, applyPR=()=>{}, shadowTick=0, lastSig='';
 function init(){
   const view=$('view');
   renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(3,Math.max(1.5,devicePixelRatio))); renderer.outputEncoding=THREE.sRGBEncoding;
+  PR0=PR=Math.min(2,Math.max(1.5,devicePixelRatio)); renderer.setPixelRatio(PR); renderer.outputEncoding=THREE.sRGBEncoding;
   renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05; renderer.localClippingEnabled=true;
   view.prepend(renderer.domElement);
   scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(30,1,0.1,100);
@@ -864,16 +867,20 @@ function init(){
   [[0,7,1,9,0.2,7,2.5],[-7,2,3,0.2,6,2.2,2.8],[7,2,2,0.2,5,5,1.0],[1,2,-8,6,3,0.2,1.4],[0,-6,0,12,0.2,12,0.5]].forEach(([x,y,z,w,h,d,k])=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:new THREE.Color(k,k,k)})); m.position.set(x,y,z); env.add(m); });
   scene.environment=new THREE.PMREMGenerator(renderer).fromScene(env,0.03).texture;
   scene.add(new THREE.HemisphereLight(0xffffff,0x33454d,0.4));
-  const sun=new THREE.DirectionalLight(0xffffff,1.1); sun.position.set(-3,7,6); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0003; sun.shadow.normalBias=0.01; sun.shadow.radius=3;
+  const sun=new THREE.DirectionalLight(0xffffff,1.1); sun.position.set(-3,7,6); sun.castShadow=true; sun.shadow.mapSize.set(innerWidth<820?1024:2048,innerWidth<820?1024:2048); sun.shadow.bias=-0.0003; sun.shadow.normalBias=0.01; sun.shadow.radius=3;
   const sc=sun.shadow.camera; sc.left=sc.bottom=-5; sc.right=sc.top=5; scene.add(sun);
   const rim=new THREE.DirectionalLight(0xbfdcff,0.75); rim.position.set(5,3,-5); scene.add(rim);
   const fill=new THREE.DirectionalLight(0xfff2e0,0.25); fill.position.set(4,1,6); scene.add(fill);
-  renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate=false;
   const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d'), gr=g.createRadialGradient(64,64,4,64,64,62);
   gr.addColorStop(0,'rgba(0,0,0,.42)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128);
   const blob=new THREE.Mesh(new THREE.PlaneGeometry(3.4,2.2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
   blob.rotation.x=-Math.PI/2; blob.position.set(-0.35,-1.248,0); scene.add(blob);
   eng4=engine(false); eng2=engine(true); out=outboard();
+  // tiny parts (bolts, pins) leave no visible shadow, so they skip the shadow pass
+  const bb=new THREE.Box3(), sz=new THREE.Vector3();
+  [eng4.g,eng2.g,out.g].forEach(root=>{ root.updateMatrixWorld(true); root.traverse(o=>{ if(o.isMesh&&o.castShadow){ bb.setFromObject(o); bb.getSize(sz); if(Math.max(sz.x,sz.y,sz.z)<0.09) o.castShadow=false; } }); });
+  applyPR=()=>{ renderer.setPixelRatio(PR); const W=view.clientWidth,H=view.clientHeight; if(W&&H) renderer.setSize(W,H); };
   const resize=()=>{ const W=view.clientWidth,H=view.clientHeight; if(!W||!H) return; renderer.setSize(W,H); camera.aspect=W/H; camera.updateProjectionMatrix(); fit(); };
   new ResizeObserver(resize).observe(view); resize();
   const pts=new Map(); let pinch=0; const dom=renderer.domElement;
@@ -1226,10 +1233,16 @@ $('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
 try{ if(!window.THREE) throw 0; init(); }
 catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }
 go(({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); addEventListener('hashchange',()=>{const m=({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]; if(m&&m!==mode) go(m);}); setPlay(playing);
-let prev=0, spin=0, time=0;
+let prev=0, spin=0, time=0, fAvg=16, fN=0, okRun=0, quietUntil=0;
+// keep the frame rate smooth on any device: lower the render resolution if frames run long, restore it when there is room
+function tune(dt){
+  if(!scene||dt<=0||dt>=1.5) return; fAvg+=(dt*1000-fAvg)*0.08; fN++; const t=performance.now(); if(fN<30||t<quietUntil) return;
+  if(fAvg>26&&PR>1){ PR=Math.max(1,PR-0.25); applyPR(); fN=15; okRun=0; quietUntil=t+800; }
+  else if(fAvg<19&&PR<PR0){ if(++okRun>240){ PR=Math.min(PR0,PR+0.25); applyPR(); okRun=0; quietUntil=t+4000; fAvg=18; } } else okRun=0;
+}
 requestAnimationFrame(function loop(now){
   requestAnimationFrame(loop);
-  const dt=Math.min(0.05,(now-prev)/1000)||0; prev=now;
+  const raw=(now-prev)/1000, dt=Math.min(0.05,raw)||0; prev=now;
   if(playing){ const d=+$('speed').value*dt; angle=(angle+d)%(mode==='2'?360:720); spin+=d; time+=dt*1.2; }
   if(mode==='4' || mode==='2'){ $('angle').value=Math.floor(angle); }
   if(live) live();
@@ -1238,8 +1251,9 @@ requestAnimationFrame(function loop(now){
   else if(mode==='2') pose(eng2,angle,true,time);
   else out.update(spin,time);
   stepView();
+  if(shadowTick++%(playing?2:3)===0) renderer.shadowMap.needsUpdate=true;
   renderer.render(scene,camera);
-  drawLabels(); drawRing();
+  drawLabels(); drawRing(); tune(raw);
 });
 </script>
 </body>

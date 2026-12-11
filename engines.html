@@ -1014,16 +1014,16 @@ const JOBS=[
  {title:'Strip the top end', intro:'The cylinder head must come off for a top-end inspection. Put the steps in the right order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first: nothing can start or spark while you work.',['-Kill switch']],
          ['Remove the cowling','Cowling','The cover must come off to reach anything inside.',['-Cowling']],
-         ['Take out the spark plugs','Spark plugs','Plugs come out first so the engine turns freely and the head is not held by them.',['-Spark plugs']],
+         ['Take out the spark plugs','Spark plugs','Plugs come out first so the engine turns easily by hand and the plug threads are not damaged when the head lifts.',['-Spark plugs']],
          ['Release the timing belt','Timing belt','The belt drives the camshaft, so it must be free before the head lifts.',['-Timing belt']],
          ['Unbolt and lift off the cylinder head','Cylinder head','Loosen the bolts in the maker\'s sequence, then lift the head straight up.',['-Cylinder head']],
-         ['Remove the pistons and connecting rods','Pistons','The head is off, so the pistons are now reachable from above.',['-Pistons']]]},
+         ['Inspect the piston crowns and cylinder walls','Pistons','With the head off you can see the piston crowns and bores. Look for scoring, cracks and heavy carbon.',[]]]},
  {title:'Change the water pump impeller', intro:'Overheating with a weak tell-tale stream often means a worn impeller. Put the steps in order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.',['-Kill switch']],
          ['Put the engine in neutral and disconnect the shift rod','Shift rod','The gearcase cannot drop while the shift rod is still connected.',['-Shift rod']],
-         ['Unbolt and lower the gearcase','Gearcase','The pump sits on top of the gearcase, so it must come off first.',['-Gearcase']],
+         ['Unbolt and lower the gearcase','Gearcase','The pump sits on top of the gearcase, so the gearcase has to come down before you can reach it.',['-Gearcase']],
          ['Open the pump housing and fit a new impeller','Water pump','The impeller is the rubber part that wears out. Turn it only in the running direction.',['-Water pump']],
-         ['Refit the gearcase and reconnect the shift rod','Gearcase','Reassemble in reverse order and check the shift linkage.',['+Gearcase','+Water pump','+Shift rod']],
+         ['Refit the gearcase and reconnect the shift rod','Gearcase','Reassemble in reverse order, grease the driveshaft splines, and check the shift linkage.',['+Gearcase','+Water pump','+Shift rod']],
          ['Run the engine in water and check the tell-tale stream','Tell-tale','A strong steady stream proves the new impeller is pumping.',[]]]},
  {title:'Routine service', note:'Some steps can be done in any order. They are marked in the answers.', intro:'A yearly service on a four-stroke outboard. Put the steps in a sensible working order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','Safety first.',['-Kill switch']],
@@ -1035,12 +1035,12 @@ const JOBS=[
          ['Refit the cap and check the level on the dipstick','Dipstick','Wipe the dipstick, push it in fully, then read the level.',['+Oil filler cap','-Dipstick']],
          ['Replace the spark plugs','Spark plugs','Plugs wear and foul. Set the gap to the manual.',['-Spark plugs'],8],
          ['Replace the fuel filter','Fuel filter','Check for leaks as the system fills.',['-Fuel filter'],8],
-         ['Drain and refill the gear oil at the lower unit','Gear oil plugs','Drain from the lower screw. Milky oil means water is getting in.',['-Gear oil plugs','!gear'],8],
+         ['Drain and refill the gear oil at the lower unit','Gear oil plugs','Drain from the lower plug, then fill from the lower hole until oil shows at the upper vent. Milky oil means water is getting in.',['-Gear oil plugs','!gear'],8],
          ['Check the anode and replace it if it is worn away','Anode','The anode is sacrificial. When it is gone, the gearcase starts to corrode.',['-Anode'],8],
          ['Refit everything, put the cowling on and run it in water to check the tell-tale','Tell-tale','A strong steady stream proves the cooling is working. Look for leaks.',['+Dipstick','+Spark plugs','+Fuel filter','+Gear oil plugs','+Anode','+Cowling','+Kill switch']]]},
  {title:'Fit the propeller', start:['-Propeller'], intro:'Fit a propeller safely. Put the steps in order.',
   steps:[['Pull the kill switch clip and disconnect the battery','Kill switch','A turning prop can start the engine. Make it impossible first.',['-Kill switch']],
-         ['Put the engine in neutral','Gear shift','Neutral lets the shaft turn freely, and stops drive when you move it.',[]],
+         ['Put the engine in neutral','Gear shift','In neutral the engine is disconnected from the propeller shaft, so the shaft can be turned by hand without turning the engine.',[]],
          ['Slide the thrust washer and propeller onto the shaft','Propeller','The thrust washer goes on first so the prop does not rub the gearcase.',['+Propeller']],
          ['Tighten the nut and fit the split pin','Propeller','Torque to the manual, then lock the nut so it cannot back off.',[]]]}];
 let asm=null;
@@ -1154,7 +1154,7 @@ const FAULTS=[
   cause:['Damaged water pump impeller','Blocked tell-tale outlet only','Fouled spark plug'], fix:['Replace the impeller and seals and recover the broken pieces','Run at full speed to force water through','Disconnect the overheat alarm'],
   steps:['Stop the engine at once and let it cool.','Remove the gearcase following the manual.','Fit a new impeller, key and gaskets.','Find every broken vane so none blocks the cooling passages.','Refit, run in water and confirm a steady stream.']},
  {title:'Engine revs but boat barely moves', symptom:'After touching bottom, the engine revs freely when throttle is opened but the boat gains little speed.',
-  checks:[['Mark the hub and shell, run, then compare (engine stopped to inspect)','The marks no longer line up: the hub is slipping.','Propeller',1],['Check gear engagement','Forward engages normally.','Gears and clutch'],['Remove and inspect the spark plugs','All look normal.','Spark plugs'],['Check the fuel filter bowl','Clean fuel.','Fuel filter'],['Look at the tell-tale','Strong stream.','Water tube and tell-tale']],
+  checks:[['Hold the propeller blades and try to turn the shell against the hub (engine off)','The shell turns on the hub: the hub is slipping.','Propeller',1],['Check gear engagement','Forward engages normally.','Gears and clutch'],['Remove and inspect the spark plugs','All look normal.','Spark plugs'],['Check the fuel filter bowl','Clean fuel.','Fuel filter'],['Look at the tell-tale','Strong stream.','Water tube and tell-tale']],
   cause:['Spun propeller hub','Fouled spark plug','Fuel tank vent closed'], fix:['Replace the hub, or the propeller, and check the shaft','Give it more throttle','Glue the hub while it is on the engine'],
   steps:['Stop the engine and remove the lanyard.','Shift to neutral and block the propeller with wood.','Remove the nut and propeller.','Check the shaft is straight and free of fishing line.','Fit the new hub or propeller, grease the splines and secure the nut.']},
  {title:'Milky gear oil', symptom:'At a routine service the gear oil drains out creamy and light coloured.',
@@ -1232,12 +1232,19 @@ function faultPanel(){
 }
 
 const QUIZ=[
- ['How many crankshaft turns does a 4-stroke need for one power stroke?',['1','2','4'],1,'Four strokes take two full turns.'],
+ ['How many crankshaft turns make one full 4-stroke cycle?',['1','2','4'],1,'Four strokes take two full turns, so each cylinder fires once every two turns.'],
  ['Which is the correct 4-stroke order?',['Intake, compression, power, exhaust','Intake, power, compression, exhaust','Compression, intake, exhaust, power'],0,'Suck, squeeze, bang, blow.'],
  ['During the compression stroke of a 4-stroke, the valves are…',['both open','both closed','intake open only'],1,'Closed valves trap the mixture so it can be squeezed.'],
  ['What usually controls gas flow in a simple 2-stroke cylinder?',['A camshaft','Ports covered and uncovered by the piston','The propeller'],1,'The piston opens and closes the ports.'],
  ['How is a 2-stroke engine lubricated?',['Oil in a separate sump only','Cooling water','Oil mixed with the fuel or injected'],2,'The oil travels with the mixture through the crankcase.'],
- ['No water comes from the tell-tale while running. What should you do?',['Stop the engine and find the fault','Increase speed','Carry on, it is normal'],0,'The engine may not be cooling and can overheat.']];
+ ['No water comes from the tell-tale while running. What should you do?',['Stop the engine and find the fault','Increase speed','Carry on, it is normal'],0,'The engine may not be cooling and can overheat.'],
+ ['What does the thermostat do?',['Pumps the cooling water','Keeps the engine at its working temperature by controlling the cooling water flow','Measures the oil level'],1,'It stays closed while the engine is cold so it warms up quickly, then opens to let cooling water flow.'],
+ ['Where is the water pump on a typical outboard?',['Inside the cowling on the flywheel','At the top of the gearcase, driven by the driveshaft','On the propeller'],1,'The impeller sits at the top of the gearcase and is turned by the driveshaft.'],
+ ['What is the anode (zinc) for?',['It gives extra power','It filters the fuel','It corrodes instead of the gearcase'],2,'It is sacrificial: it wears away first so the metal parts last longer.'],
+ ['What does the kill switch lanyard do?',['Stops the engine if the operator moves away from the controls','Raises the engine out of the water','Chokes the engine for starting'],0,'Pulling the clip cuts the ignition. Always clip it to yourself.'],
+ ['Which part carries power from the crankshaft down to the gearcase?',['The tell-tale','The driveshaft','The thermostat'],1,'The driveshaft runs down the midsection to the gears.'],
+ ['The gear oil drains out milky. What does this tell you?',['The oil is new','The engine is overheating','Water is getting into the gearcase'],2,'Water mixes with the oil. Find and replace the damaged seal.'],
+ ['What should you do before working near the propeller?',['Take off the kill switch clip and disconnect the battery','Run the engine in gear to warm it up','Remove the cowling first'],0,'Make it impossible for the engine to start before touching the propeller.']];
 function quizPanel(){
   const P=$('panel'); live=null; $('badge').textContent='Quiz';
   let i=0, score=0;

@@ -504,13 +504,13 @@ $('reset').onclick=()=>fitCamera();
 const LESSONS=[
  {name:'Series', s:3,p:1, rule:'Join the positive of one battery to the negative of the next.',
   f:['Volts add: 12 + 12 + 12 = 36 V','Amps stay the same: 5 A'],
-  why:'There is only one path, so the voltage adds up but the current does not.'},
+  why:'There is only one path, so the voltage adds up but the available current does not.'},
  {name:'Parallel', s:1,p:3, rule:'Join all the positives together and all the negatives together.',
   f:['Volts stay the same: 12 V','Amps add: 5 + 5 + 5 = 15 A'],
-  why:'Each battery gives its own path, so the current adds up but the voltage does not.'},
+  why:'Each battery supplies its own path, so the available current adds up but the voltage does not.'},
  {name:'Series-parallel', s:2,p:2, rule:'Make equal series pairs first, then join the pairs in parallel.',
   f:['Volts: 12 + 12 = 24 V','Amps: 2 pairs × 5 A = 10 A'],
-  why:'Series raises the voltage and parallel raises the current.'}
+  why:'Series raises the voltage and parallel raises the available current.'}
 ];
 function learn(){
   const P=$('panel'); P.innerHTML=''; setLocked(true);

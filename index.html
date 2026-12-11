@@ -40,6 +40,26 @@ a.dark .sub{color:var(--dkmute)}
 a.t1 .sub{color:var(--t1f)}a.t2 .sub{color:var(--t2f)}a.t3 .sub{color:var(--t3f)}a.t4 .sub{color:var(--t4f)}
 .go{flex:0 0 auto;width:44px;height:44px;border-radius:22px;background:var(--go);display:flex;align-items:center;justify-content:center;color:var(--fg)}
 a.dark .go{background:rgba(255,255,255,.16);color:#fff}
+
+header .help{margin-left:auto;font:600 14px Inter,system-ui,sans-serif;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer}
+.tourbar{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);font:500 15px Inter,system-ui,sans-serif;text-align:left;cursor:pointer}
+.tourbar b{font-weight:600}.tourbar .tb-go{margin-left:auto;color:var(--mute)}
+.tb-ic{flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:var(--gold);color:#1d1d1f;display:flex;align-items:center;justify-content:center;font-weight:700}
+.tourbar.seen{display:none}
+#tour{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);padding:0 max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-bottom,0px))}
+#tour.on{display:flex}
+.tcard{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--card);color:var(--fg);border-radius:22px;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.tart{height:132px;border-radius:16px;background:var(--bg);display:flex;align-items:center;justify-content:center;margin-bottom:16px;overflow:hidden}
+.tart svg{max-width:100%;height:120px}
+.tcard h2{font:700 22px 'Inter Tight',Inter,system-ui,sans-serif;margin:0 0 8px;text-wrap:balance}
+.tcard ul{margin:0;padding-left:20px;color:var(--fg);font-size:15.5px;line-height:1.5}
+.tcard li{margin:4px 0}.tcard li b{font-weight:600}
+.tnav{display:flex;align-items:center;gap:8px;margin-top:18px}
+.tnav button{font:600 15px Inter,system-ui,sans-serif;border-radius:12px;padding:11px 18px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+.tnav .next{margin-left:auto;background:var(--gold);border-color:var(--gold);color:#1d1d1f}
+.tnav .skip{border:0;background:none;color:var(--mute);padding:11px 6px}
+.dots{display:flex;gap:6px;flex:1;justify-content:center}.dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--gold);width:18px;border-radius:4px}
+@media(max-width:420px){.tnav button{padding:11px 14px}.dots{display:none}}
 footer{margin-top:32px;font-size:13px;color:var(--mute)}
 @media (max-width:900px){.grid>a.tile:not(.big){grid-column:span 6}.grid>a.tile.big{grid-column:span 12}.grid>a.tile:nth-last-child(1){grid-column:span 12}}
 @media (max-width:560px){.grid>a.tile,.grid>a.tile.big{grid-column:span 12!important}a.tile,a.big{min-height:150px;padding:22px;gap:18px}.name,a.big .name{font-size:26px}a.big{min-height:240px}a.b2 .art{top:70px!important;height:150px!important;right:28px!important}}
@@ -50,9 +70,11 @@ footer{margin-top:32px;font-size:13px;color:var(--mute)}
 <header>
 <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#0e151d"/><rect x="8" y="9" width="14" height="14" rx="3" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M13 9V6M17 9V6" stroke="#ffb020" stroke-width="2" stroke-linecap="round"/><path d="M12 16h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
 <span class="d">Marine Tech Lab</span>
+<button class="help" id="tourBtn" type="button" aria-haspopup="dialog">How to use</button>
 </header>
 <main>
 <h1 class="d">What do you want to practise?</h1>
+<button class="tourbar" id="tourBar" type="button"><span class="tb-ic" aria-hidden="true">?</span><span><b>New here?</b> Take the one-minute tour</span><span class="tb-go" aria-hidden="true">&rarr;</span></button>
 <div class="grid">
 
 <a class="tile big dark b1" href="battery.html">
@@ -118,6 +140,50 @@ footer{margin-top:32px;font-size:13px;color:var(--mute)}
 </div>
 </main>
 <footer>Training models for teaching. Follow the maker's manual on real engines.</footer>
+
+<div id="tour" role="dialog" aria-modal="true" aria-labelledby="tTitle" aria-hidden="true">
+<div class="tcard">
+<div class="tart" id="tArt"></div>
+<h2 id="tTitle"></h2>
+<ul id="tList"></ul>
+<div class="tnav"><button class="skip" id="tSkip" type="button">Skip</button><button id="tBack" type="button">Back</button><div class="dots" id="tDots"></div><button class="next" id="tNext" type="button">Next</button></div>
+</div></div>
+<script>
+(function(){
+var S=[
+{t:'Pick a lab',l:['<b>Batteries</b>: wire up real battery banks and watch the current flow.','<b>Boat engines</b>: look inside 4-stroke, 2-stroke and outboard engines.','Everything runs on your phone. Nothing to install.'],
+ a:'<svg viewBox="0 0 260 120"><rect x="14" y="18" width="104" height="84" rx="14" fill="#0e151d"/><rect x="142" y="18" width="104" height="84" rx="14" fill="#0e151d"/><rect x="30" y="44" width="34" height="30" rx="5" fill="none" stroke="#ffb020" stroke-width="4"/><rect x="70" y="44" width="34" height="30" rx="5" fill="none" stroke="#ffb020" stroke-width="4"/><path d="M64 59h6" stroke="#2f8fe0" stroke-width="4"/><path d="M168 50a22 22 0 0 1 44 0v20h-44z" fill="#2f6fb5"/><rect x="184" y="70" width="12" height="20" fill="#2f6fb5"/></svg>'},
+{t:'Move the 3D model',l:['<b>Drag</b> with one finger to turn it.','<b>Two fingers</b> slide to move it, and <b>pinch</b> to zoom.','<b>Double-tap</b> or press <b>Reset view</b> to start again.','On a computer: drag to turn, <b>Shift-drag</b> or right-drag to move, scroll to zoom.'],
+ a:'<svg viewBox="0 0 260 120"><circle cx="70" cy="60" r="26" fill="#ffb020" opacity=".25"/><circle cx="70" cy="60" r="9" fill="#ffb020"/><path d="M36 60h-12M104 60h12M70 26v-12M70 94v12" stroke="#ffb020" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="48" r="9" fill="#2f8fe0"/><circle cx="178" cy="72" r="9" fill="#2f8fe0"/><path d="M158 56l12 10M146 40l-12-10M186 80l10 8" stroke="#2f8fe0" stroke-width="4" stroke-linecap="round"/><circle cx="224" cy="60" r="16" fill="none" stroke="#6e6e73" stroke-width="4"/><path d="M224 52v16M216 60h16" stroke="#6e6e73" stroke-width="4" stroke-linecap="round"/></svg>'},
+{t:'Tap a name to spot a part',l:['Tap any <b>name</b> on the engine, or in the parts list.','The model zooms in, a ring marks the part and the rest fades.','Tap the same name again to bring everything back.'],
+ a:'<svg viewBox="0 0 260 120"><rect x="40" y="30" width="84" height="60" rx="10" fill="#9aa7b2" opacity=".35"/><rect x="134" y="44" width="74" height="40" rx="8" fill="#9aa7b2" opacity=".35"/><circle cx="108" cy="62" r="20" fill="none" stroke="#ff8a00" stroke-width="4"/><circle cx="108" cy="62" r="8" fill="#ff8a00"/><path d="M128 62h40" stroke="#ff8a00" stroke-width="3"/><rect x="168" y="48" width="70" height="28" rx="8" fill="#fff" stroke="#ff8a00" stroke-width="3"/><rect x="178" y="58" width="50" height="7" rx="3" fill="#1d1d1f"/></svg>'},
+{t:'Learn the engine',l:['Tabs: <b>4-stroke</b>, <b>2-stroke</b> and <b>Outboard</b>.','Choose <b>Cutaway</b>, <b>Complete engine</b> or <b>X-ray</b> under the model.','<b>Zoom to</b> jumps to the powerhead, fuel and spark, cooling or drive.','Open <b>More</b> at the bottom for the boat notes and a comparison table.'],
+ a:'<svg viewBox="0 0 260 120"><rect x="12" y="14" width="236" height="26" rx="13" fill="none" stroke="#6e6e73" stroke-width="3"/><rect x="108" y="17" width="70" height="20" rx="10" fill="#ffb020"/><rect x="12" y="52" width="236" height="22" rx="8" fill="none" stroke="#6e6e73" stroke-width="3"/><rect x="12" y="52" width="80" height="22" rx="8" fill="#ffb020"/><rect x="12" y="86" width="236" height="22" rx="8" fill="none" stroke="#6e6e73" stroke-width="3"/><path d="M64 86v22M118 86v22M172 86v22" stroke="#6e6e73" stroke-width="3"/></svg>'},
+{t:'Practise',l:['<b>Service</b>: tap the steps in order. Parts come off the model as you go, and <b>Watch</b> plays the job for you.','<b>Faults</b> (engine): do checks, choose the cause, then the repair.','<b>Batteries</b>: tap two terminals to run a cable, tap a cable to remove it. Sparks mean it is wrong.','<b>Battery Faults</b>: name the problem, then fix the wiring.'],
+ a:'<svg viewBox="0 0 260 120"><rect x="30" y="34" width="62" height="52" rx="8" fill="#3b4a56"/><rect x="168" y="34" width="62" height="52" rx="8" fill="#3b4a56"/><circle cx="44" cy="34" r="8" fill="#cf2519"/><circle cx="78" cy="34" r="8" fill="#17191b"/><circle cx="182" cy="34" r="8" fill="#cf2519"/><circle cx="216" cy="34" r="8" fill="#17191b"/><path d="M78 34C100 -4 150 -4 182 34" fill="none" stroke="#e07b12" stroke-width="6" stroke-linecap="round"/><circle cx="110" cy="14" r="4" fill="#2fb4ff"/><circle cx="150" cy="14" r="4" fill="#2fb4ff"/></svg>'},
+{t:'Test yourself',l:['<b>Quiz</b>: 13 quick questions with the reason after each answer.','<b>Service test</b> and <b>Battery test</b> are graded. Wrong taps cost marks.','At the end, show your <b>score screen</b> to your instructor.','Come back to the tour any time with <b>How to use</b> at the top.'],
+ a:'<svg viewBox="0 0 260 120"><circle cx="130" cy="60" r="42" fill="none" stroke="#ffb020" stroke-width="8"/><path d="M110 62l14 14 28-32" fill="none" stroke="#1d6a3c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>'}];
+var el=document.getElementById('tour'),i=0,opener=null;
+function K(){try{return localStorage}catch(e){return null}}
+function render(){var s=S[i];document.getElementById('tArt').innerHTML=s.a;document.getElementById('tTitle').textContent=s.t;
+ document.getElementById('tList').innerHTML=s.l.map(function(x){return '<li>'+x+'</li>'}).join('');
+ document.getElementById('tDots').innerHTML=S.map(function(_,k){return '<i class="'+(k===i?'on':'')+'"></i>'}).join('');
+ document.getElementById('tBack').style.visibility=i?'visible':'hidden';
+ document.getElementById('tNext').textContent=i===S.length-1?'Done':'Next';
+ document.getElementById('tSkip').style.display=i===S.length-1?'none':'';}
+function open(from){i=0;opener=from||null;render();el.classList.add('on');el.setAttribute('aria-hidden','false');document.getElementById('tNext').focus();}
+function close(){el.classList.remove('on');el.setAttribute('aria-hidden','true');var k=K();if(k)try{k.setItem('mtl-tour','1')}catch(e){}document.getElementById('tourBar').classList.add('seen');if(opener)opener.focus();}
+document.getElementById('tourBtn').onclick=function(){open(this)};
+document.getElementById('tourBar').onclick=function(){open(this)};
+document.getElementById('tNext').onclick=function(){if(i<S.length-1){i++;render()}else close()};
+document.getElementById('tBack').onclick=function(){if(i>0){i--;render()}};
+document.getElementById('tSkip').onclick=close;
+el.addEventListener('click',function(e){if(e.target===el)close()});
+document.addEventListener('keydown',function(e){if(!el.classList.contains('on'))return;if(e.key==='Escape')close();if(e.key==='ArrowRight')document.getElementById('tNext').click();if(e.key==='ArrowLeft')document.getElementById('tBack').click();});
+var k=K();try{if(k&&k.getItem('mtl-tour'))document.getElementById('tourBar').classList.add('seen')}catch(e){}
+if(location.hash==='#tour')open(null);
+})();
+</script>
 </div>
 </body>
 </html>

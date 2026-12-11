@@ -499,7 +499,7 @@ function setLocked(v){
 $('undo').onclick=()=>{ wires.pop(); changed(); };
 $('clear').onclick=()=>{ wires=[]; changed(); };
 $('reset').onclick=()=>fitCamera();
-renderer.domElement.addEventListener('dblclick',()=>fitCamera());
+view.addEventListener('dblclick',()=>fitCamera());
 
 /* ===== Learn ===== */
 const LESSONS=[

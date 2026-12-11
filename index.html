@@ -7,9 +7,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
 :root{--bg:#f5f5f7;--fg:#1d1d1f;--mute:#6e6e73;--card:#fff;--line:#ececf0;--go:#fff;--dk:#0e151d;--dkfg:#fff;--dkmute:#a9b4c2;--gold:#ffb020;
---t1:#fff1d6;--t2:#ffe4e0;--t3:#e1ecff;--t4:#dff3e7;--t1f:#7a4b00;--t2f:#8e2a1f;--t3f:#1f4a9c;--t4f:#1d6a3c;--t5:#ece4fa;--t5f:#4d2d8f;--glow:rgba(255,176,32,.16)}
+--t1:#fff1d6;--t2:#ffe4e0;--t3:#e1ecff;--t4:#dff3e7;--t1f:#7a4b00;--t2f:#8e2a1f;--t3f:#1f4a9c;--t4f:#1d6a3c;--t5:#ece4fa;--t5f:#4d2d8f;--t6:#e3e8ec;--t6f:#3b4a56;--glow:rgba(255,176,32,.16)}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f7;--mute:#a1a1a6;--card:#1c1c1e;--line:#2c2c2e;--go:#2c2c2e;--dk:#16202b;
---t1:#3a2c10;--t2:#3d1f1b;--t3:#17284a;--t4:#14301f;--t1f:#ffcf7a;--t2f:#ff9d90;--t3f:#9cc0ff;--t4f:#8fdcae;--t5:#271c42;--t5f:#c9b4ff;--glow:rgba(255,176,32,.10)}}
+--t1:#3a2c10;--t2:#3d1f1b;--t3:#17284a;--t4:#14301f;--t1f:#ffcf7a;--t2f:#ff9d90;--t3f:#9cc0ff;--t4f:#8fdcae;--t5:#271c42;--t5f:#c9b4ff;--t6:#232c33;--t6f:#b4c4d0;--glow:rgba(255,176,32,.10)}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
 background-image:radial-gradient(ellipse 80% 340px at 50% -80px,var(--glow),transparent 70%);background-repeat:no-repeat}
@@ -28,7 +28,7 @@ a.big{grid-column:span 6;min-height:340px}
 a.dark{background:var(--dk);border-color:var(--dk);color:var(--dkfg)}
 a.dark.b1{background:radial-gradient(ellipse at 78% 30%,#24415f 0%,var(--dk) 68%)}
 a.dark.b2{background:radial-gradient(ellipse at 78% 35%,#4a3410 0%,var(--dk) 68%)}
-a.t1{background:var(--t1);border-color:transparent}a.t2{background:var(--t2);border-color:transparent}a.t3{background:var(--t3);border-color:transparent}a.t4{background:var(--t4);border-color:transparent}a.t5{background:var(--t5);border-color:transparent}a.t5 .sub{color:var(--t5f)}.grid>a.tile:not(.big){grid-column:span 4}.grid>a.tile:nth-last-child(-n+2){grid-column:span 6}
+a.t1{background:var(--t1);border-color:transparent}a.t2{background:var(--t2);border-color:transparent}a.t3{background:var(--t3);border-color:transparent}a.t4{background:var(--t4);border-color:transparent}a.t5{background:var(--t5);border-color:transparent}a.t6{background:var(--t6);border-color:transparent}a.t6 .sub{color:var(--t6f)}a.t5 .sub{color:var(--t5f)}.grid>a.tile:not(.big){grid-column:span 4}
 .art{position:absolute;pointer-events:none}
 .art.sm{top:auto!important;bottom:-14px;right:-14px!important;opacity:.55}
 .txt{position:relative;z-index:1}
@@ -61,7 +61,7 @@ header .help{margin-left:auto;font:600 14px Inter,system-ui,sans-serif;color:var
 .dots{display:flex;gap:6px;flex:1;justify-content:center}.dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--gold);width:18px;border-radius:4px}
 @media(max-width:420px){.tnav button{padding:11px 14px}.dots{display:none}}
 footer{margin-top:32px;font-size:13px;color:var(--mute)}
-@media (max-width:900px){.grid>a.tile:not(.big){grid-column:span 6}.grid>a.tile.big{grid-column:span 12}.grid>a.tile:nth-last-child(1){grid-column:span 12}}
+@media (max-width:900px){.grid>a.tile:not(.big){grid-column:span 6}.grid>a.tile.big{grid-column:span 12}}
 @media (max-width:560px){.grid>a.tile,.grid>a.tile.big{grid-column:span 12!important}a.tile,a.big{min-height:150px;padding:22px;gap:18px}.name,a.big .name{font-size:26px}a.big{min-height:240px}a.b2 .art{top:70px!important;height:150px!important;right:28px!important}}
 </style>
 </head>
@@ -119,6 +119,12 @@ footer{margin-top:32px;font-size:13px;color:var(--mute)}
 <div class="row"><span class="sub">Learn · How it runs</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
 </a>
 
+<a class="tile t6" href="engines.html#diesel">
+<svg class="art sm" style="right:22px;top:16px" width="100" height="120" viewBox="0 0 100 120" aria-hidden="true"><rect x="22" y="6" width="56" height="74" rx="8" fill="none" stroke="#4a5d6b" stroke-width="5"/><path d="M50 -2 V44" stroke="#4a5d6b" stroke-width="6" stroke-linecap="round"/><path d="M40 52 L50 44 L60 52 Z" fill="#e8a020"/><rect x="26" y="62" width="48" height="16" rx="4" fill="#4a5d6b"/><path d="M50 78 V104" stroke="#4a5d6b" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="108" r="9" fill="#4a5d6b"/></svg>
+<div class="txt"><div class="name d">Diesel</div></div>
+<div class="row"><span class="sub">Learn · No spark plug</span><span class="go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h10M10 5l4 4-4 4"/></svg></span></div>
+</a>
+
 <a class="tile t1" href="engines.html#service">
 <svg class="art sm" style="right:18px;top:18px" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="38" fill="none" stroke="#e8a020" stroke-width="16" stroke-dasharray="10.4 10.4" opacity=".9"/><circle cx="60" cy="60" r="34" fill="#e8a020"/><circle cx="60" cy="60" r="14" fill="var(--t1)"/><path d="M60 8 v-0" stroke="none"/></svg>
 <div class="txt"><div class="name d">Service order</div></div>
@@ -151,13 +157,13 @@ footer{margin-top:32px;font-size:13px;color:var(--mute)}
 <script>
 (function(){
 var S=[
-{t:'Pick a lab',l:['<b>Batteries</b>: wire up real battery banks and watch the current flow.','<b>Boat engines</b>: look inside 4-stroke, 2-stroke and outboard engines.','Everything runs on your phone. Nothing to install.'],
+{t:'Pick a lab',l:['<b>Batteries</b>: wire up real battery banks and watch the current flow.','<b>Boat engines</b>: look inside 4-stroke, 2-stroke, diesel and outboard engines.','Everything runs on your phone. Nothing to install.'],
  a:'<svg viewBox="0 0 260 120"><rect x="14" y="18" width="104" height="84" rx="14" fill="#0e151d"/><rect x="142" y="18" width="104" height="84" rx="14" fill="#0e151d"/><rect x="30" y="44" width="34" height="30" rx="5" fill="none" stroke="#ffb020" stroke-width="4"/><rect x="70" y="44" width="34" height="30" rx="5" fill="none" stroke="#ffb020" stroke-width="4"/><path d="M64 59h6" stroke="#2f8fe0" stroke-width="4"/><path d="M168 50a22 22 0 0 1 44 0v20h-44z" fill="#2f6fb5"/><rect x="184" y="70" width="12" height="20" fill="#2f6fb5"/></svg>'},
 {t:'Move the 3D model',l:['<b>Drag</b> with one finger to turn it.','<b>Two fingers</b> slide to move it, and <b>pinch</b> to zoom.','<b>Double-tap</b> or press <b>Reset view</b> to start again.','On a computer: drag to turn, <b>Shift-drag</b> or right-drag to move, scroll to zoom.'],
  a:'<svg viewBox="0 0 260 120"><circle cx="70" cy="60" r="26" fill="#ffb020" opacity=".25"/><circle cx="70" cy="60" r="9" fill="#ffb020"/><path d="M36 60h-12M104 60h12M70 26v-12M70 94v12" stroke="#ffb020" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="48" r="9" fill="#2f8fe0"/><circle cx="178" cy="72" r="9" fill="#2f8fe0"/><path d="M158 56l12 10M146 40l-12-10M186 80l10 8" stroke="#2f8fe0" stroke-width="4" stroke-linecap="round"/><circle cx="224" cy="60" r="16" fill="none" stroke="#6e6e73" stroke-width="4"/><path d="M224 52v16M216 60h16" stroke="#6e6e73" stroke-width="4" stroke-linecap="round"/></svg>'},
 {t:'Tap a name to spot a part',l:['Tap any <b>name</b> on the engine, or in the parts list.','The model zooms in, a ring marks the part and the rest fades.','Tap the same name again to bring everything back.'],
  a:'<svg viewBox="0 0 260 120"><rect x="40" y="30" width="84" height="60" rx="10" fill="#9aa7b2" opacity=".35"/><rect x="134" y="44" width="74" height="40" rx="8" fill="#9aa7b2" opacity=".35"/><circle cx="108" cy="62" r="20" fill="none" stroke="#ff8a00" stroke-width="4"/><circle cx="108" cy="62" r="8" fill="#ff8a00"/><path d="M128 62h40" stroke="#ff8a00" stroke-width="3"/><rect x="168" y="48" width="70" height="28" rx="8" fill="#fff" stroke="#ff8a00" stroke-width="3"/><rect x="178" y="58" width="50" height="7" rx="3" fill="#1d1d1f"/></svg>'},
-{t:'Learn the engine',l:['Tabs: <b>4-stroke</b>, <b>2-stroke</b> and <b>Outboard</b>.','Choose <b>Cutaway</b>, <b>Complete engine</b> or <b>X-ray</b> under the model.','<b>Zoom to</b> jumps to the powerhead, fuel and spark, cooling or drive.','Open <b>More</b> at the bottom for the boat notes and a comparison table.'],
+{t:'Learn the engine',l:['Tabs: <b>4-stroke</b>, <b>2-stroke</b>, <b>Diesel</b> and <b>Outboard</b>.','Choose <b>Cutaway</b>, <b>Complete engine</b> or <b>X-ray</b> under the model.','<b>Zoom to</b> jumps to the powerhead, fuel and spark, cooling or drive.','Open <b>More</b> at the bottom for the boat notes and a comparison table.'],
  a:'<svg viewBox="0 0 260 120"><rect x="12" y="14" width="236" height="26" rx="13" fill="none" stroke="#6e6e73" stroke-width="3"/><rect x="108" y="17" width="70" height="20" rx="10" fill="#ffb020"/><rect x="12" y="52" width="236" height="22" rx="8" fill="none" stroke="#6e6e73" stroke-width="3"/><rect x="12" y="52" width="80" height="22" rx="8" fill="#ffb020"/><rect x="12" y="86" width="236" height="22" rx="8" fill="none" stroke="#6e6e73" stroke-width="3"/><path d="M64 86v22M118 86v22M172 86v22" stroke="#6e6e73" stroke-width="3"/></svg>'},
 {t:'Practise',l:['<b>Service</b>: tap the steps in order. Parts come off the model as you go, and <b>Watch</b> plays the job for you.','<b>Faults</b> (engine): do checks, choose the cause, then the repair.','<b>Batteries</b>: tap two terminals to run a cable, tap a cable to remove it. Sparks mean it is wrong.','<b>Battery Faults</b>: name the problem, then fix the wiring.'],
  a:'<svg viewBox="0 0 260 120"><rect x="30" y="34" width="62" height="52" rx="8" fill="#3b4a56"/><rect x="168" y="34" width="62" height="52" rx="8" fill="#3b4a56"/><circle cx="44" cy="34" r="8" fill="#cf2519"/><circle cx="78" cy="34" r="8" fill="#17191b"/><circle cx="182" cy="34" r="8" fill="#cf2519"/><circle cx="216" cy="34" r="8" fill="#17191b"/><path d="M78 34C100 -4 150 -4 182 34" fill="none" stroke="#e07b12" stroke-width="6" stroke-linecap="round"/><circle cx="110" cy="14" r="4" fill="#2fb4ff"/><circle cx="150" cy="14" r="4" fill="#2fb4ff"/></svg>'},

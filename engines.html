@@ -53,8 +53,8 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
  body{padding-block:0 20px}
  header{display:block;position:sticky;top:0;z-index:20;background:var(--bg);padding-block:8px 6px;margin-bottom:8px;border-bottom:1px solid var(--line)}
  .top{justify-content:space-between;flex-wrap:nowrap;margin-bottom:6px}h1{font-size:22px}.top .btn{padding:5px 10px;font-size:13px;white-space:nowrap}
- .tabs{display:grid;grid-template-columns:repeat(6,auto);gap:3px;justify-content:space-between}
- .tabs button{padding:8px 4px;font-size:12.5px;white-space:nowrap;min-height:40px}
+ .tabs{display:grid;grid-template-columns:repeat(7,auto);gap:3px;justify-content:space-between}
+ .tabs button{padding:8px 3px;font-size:11.5px;white-space:nowrap;min-height:40px}
  main{gap:10px}.stage{gap:8px}
  #view{height:46svh;scroll-margin-top:96px}#view.tall{height:58svh}
  #view.narrow #labels button{font-size:10.5px;padding:1px 4px;letter-spacing:0}
@@ -116,6 +116,7 @@ header{align-items:center;justify-content:space-between;gap:8px 16px}.top{displa
   <nav class="tabs" aria-label="Lab sections">
     <button id="t4" aria-pressed="true">4-stroke</button>
     <button id="t2" aria-pressed="false">2-stroke</button>
+    <button id="tD" aria-pressed="false">Diesel</button>
     <button id="tO" aria-pressed="false">Outboard</button>
     <button id="tA" aria-pressed="false">Service</button>
     <button id="tF" aria-pressed="false">Faults</button>
@@ -152,6 +153,13 @@ function state4(a){
   const i=Math.floor(a/180)%4;
   return {i, intake:a<180?Math.sin(rad(a)):0, exhaust:a>=540?Math.sin(rad(a-540)):0, spark:a>=345&&a<372};
 }
+const STROKESD=[
+ {name:'1. Intake', color:0x4aa8ff, text:'The piston moves down and the intake valve is open. Only clean air is drawn in. There is no fuel in the air yet, and no throttle plate. Engine speed is set by how much fuel is injected.'},
+ {name:'2. Compression', color:0x8f7bff, text:'Both valves are closed. The piston squeezes the air to about one seventeenth of its volume. Squeezing heats it to roughly 500 to 700 degrees C, hotter than diesel fuel needs to ignite.'},
+ {name:'3. Power', color:0xff7a1a, text:'Near the top, the injector sprays fuel at very high pressure into the hot air. The fuel ignites by itself and the burning gas pushes the piston down. No spark is needed.'},
+ {name:'4. Exhaust', color:0x8b9296, text:'The exhaust valve is open. The piston moves up and pushes the burnt gas out.'}];
+const DC=[0x8f7bff,0xff6a1a,0].map(x=>new THREE.Color(x));
+function dcolor(i,a){ if(i!==1) return STROKESD[i].color; const p=Math.pow((a-180)/180,2); return DC[2].copy(DC[0]).lerp(DC[1],p).getHex(); }
 function state2(a){
   a%=360;
   return {i:a<180?0:1, ex:a>EX_OPEN&&a<360-EX_OPEN, tr:a>TR_OPEN&&a<360-TR_OPEN, reed:a>360-TR_OPEN, spark:a>=342||a<10};
@@ -161,7 +169,7 @@ const STROKES2=[
  {name:'Upstroke: compression', text:'The piston moves up, covers the ports and squeezes the mixture. Underneath it, the crankcase pulls in fresh mixture through the reed valve. The spark plug fires near the top.'}];
 
 /* ---- 3D ---- */
-let renderer,scene,camera,eng4,eng2,out,mode='4',angle=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let renderer,scene,camera,eng4,eng2,engD,out,mode='4',angle=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cam={t:0,p:1.45,r:8,base:8};
 const col=c=>new THREE.Color(c).convertSRGBToLinear();
 const V=(x,y,z=0)=>new THREE.Vector3(x,y,z);
@@ -205,7 +213,7 @@ function flow(parent,curve,color){
   const dots=[...Array(14)].map(()=>add(parent,new THREE.SphereGeometry(0.045,10,10), new THREE.MeshBasicMaterial({color})));
   return (on,time)=>dots.forEach((d,i)=>{ d.visible=on; if(on){ d.position.copy(curve.getPoint((i/14+time)%1)); d.position.z+=Math.sin(i*2.4)*0.07; d.position.x+=Math.cos(i*1.7)*0.04; } });
 }
-function engine(two){
+function engine(two,diesel){
   const g=new THREE.Group(); scene.add(g);
   const anchors=[];
   const A=(text,x,y,z,live)=>anchors.push({key:text,text,pos:V(x,y,z),live});
@@ -225,13 +233,42 @@ function engine(two){
   [-0.68,0.68].forEach(x=>{ add(g,rbox(0.42,0.07,0.02,0.008),water,x,HEAD+0.11,-0.008); });
   [-0.92,0.92].forEach(x=>add(g,cyl(0.045,0.07,6),steel,x,HEAD+0.27,-0.12));
   add(g,rbox(1.98,0.018,0.5,0.004),std('#b87445',0.3,0.9),0,HEAD+0.004,-0.265);
-  // spark plug
-  add(g,cyl(0.07,0.2),std('#f4f1ea',0.2,0),0,HEAD+0.4,0);
-  for(let k=0;k<3;k++) add(g,new THREE.TorusGeometry(0.07,0.01,8,32),std('#f4f1ea',0.2,0),0,HEAD+0.37+k*0.045,0).rotation.x=Math.PI/2;
-  add(g,cyl(0.1,0.12,6),steel,0,HEAD+0.24,0);
-  add(g,cyl(0.025,0.14),steel,0,HEAD+0.07,0);
-  add(g,cyl(0.04,0.1),steel,0,HEAD+0.55,0);
-  const spark=add(g,new THREE.IcosahedronGeometry(0.13,0), new THREE.MeshBasicMaterial({color:0xfff3a0}),0,HEAD-0.06,0.05);
+  // spark plug (petrol) or fuel injector and glow plug (diesel)
+  let spray=null, spark=null;
+  if(!diesel){
+    add(g,cyl(0.07,0.2),std('#f4f1ea',0.2,0),0,HEAD+0.4,0);
+    for(let k=0;k<3;k++) add(g,new THREE.TorusGeometry(0.07,0.01,8,32),std('#f4f1ea',0.2,0),0,HEAD+0.37+k*0.045,0).rotation.x=Math.PI/2;
+    add(g,cyl(0.1,0.12,6),steel,0,HEAD+0.24,0);
+    add(g,cyl(0.025,0.14),steel,0,HEAD+0.07,0);
+    add(g,cyl(0.04,0.1),steel,0,HEAD+0.55,0);
+    spark=add(g,new THREE.IcosahedronGeometry(0.13,0), new THREE.MeshBasicMaterial({color:0xfff3a0}),0,HEAD-0.06,0.05);
+  } else {
+    const inj=std('#6d7a82',0.3,0.85), gold=std('#c9a24a',0.3,0.8), hot=new THREE.MeshStandardMaterial({color:col('#ff6a1a'),emissive:col('#ff5a10'),emissiveIntensity:0.6,roughness:0.4,metalness:0.2});
+    add(g,cyl(0.075,0.62),inj,0,HEAD+0.27,0);
+    add(g,cyl(0.1,0.1,6),steel,0,HEAD+0.22,0);
+    add(g,cyl(0.1,0.08,6),steel,0,HEAD+0.46,0);
+    add(g,cyl(0.038,0.14),steel,0,HEAD-0.05,0);
+    add(g,cyl(0.05,0.16),steel,0.11,HEAD+0.62,0).rotation.z=Math.PI/2;
+    add(g,cyl(0.045,0.1),gold,0,HEAD+0.62,0);
+    // glow plug: a heater that warms the cylinder for cold starts
+    add(g,cyl(0.04,0.46),steel,-0.22,HEAD+0.26,-0.25);
+    add(g,cyl(0.025,0.2),hot,-0.22,HEAD-0.04,-0.25);
+    add(g,cyl(0.07,0.06,6),steel,-0.22,HEAD+0.34,-0.25);
+    add(g,cyl(0.022,0.12),gold,-0.22,HEAD+0.54,-0.25);
+    // high-pressure fuel line from the injection pump
+    const ln=new THREE.CatmullRomCurve3([V(1.56,2.55,-0.3),V(1.56,HEAD+0.72,-0.3),V(1.1,HEAD+0.76,-0.25),V(0.2,HEAD+0.76,-0.08),V(0,HEAD+0.7,0)]);
+    add(g,new THREE.TubeGeometry(ln,40,0.024,10),steel);
+    const pump=std('#2f6f8f',0.4,0.5);
+    add(g,rbox(0.55,0.78,0.5,0.06),pump,1.56,2.0,-0.3);
+    add(g,cyl(0.14,0.3),steel,1.56,1.55,-0.3);
+    add(g,rbox(0.36,0.14,0.22,0.03),iron,1.17,2.1,-0.25);
+    add(g,rbox(0.36,0.14,0.22,0.03),iron,1.17,1.8,-0.25);
+    add(g,cyl(0.1,0.34,6),steel,1.56,2.52,-0.3);
+    add(g,rbox(0.4,0.12,0.4,0.03),dark,1.56,2.46,-0.3);
+    spray=new THREE.Mesh(new THREE.ConeGeometry(0.4,1,18,1,true).translate(0,-0.5,0), new THREE.MeshBasicMaterial({color:0xffe08a,transparent:true,opacity:0.55,depthWrite:false,side:THREE.DoubleSide}));
+    spray.position.set(0,HEAD-0.1,0); spray.visible=false; g.add(spray);
+    spark=new THREE.Object3D(); g.add(spark); spark.visible=false;
+  }
   const flash=new THREE.PointLight(0xffaa33,0,4); flash.position.set(0,2.35,0.8); g.add(flash);
   // piston
   const piston=new THREE.Group(); g.add(piston);
@@ -257,10 +294,11 @@ function engine(two){
   add(g,new THREE.CircleGeometry(0.9,64), std('#8d979d',0.6,0.3,{side:THREE.DoubleSide}),0,0,-0.1);
   const gasMat=new THREE.MeshBasicMaterial({color:0x4aa8ff,transparent:true,opacity:0.3,depthWrite:false});
   const gas=add(g,cyl(BORE-0.03,1),gasMat);
-  const e={g,anchors,piston,rod,crank,spark,flash,gas,gasMat};
+  const e={g,anchors,piston,rod,crank,spark,flash,gas,gasMat,spray,diesel:!!diesel};
   const lv=V(0,0,0), turn=(x,y,z)=>{ const a=crank.rotation.z; return lv.set(x*Math.cos(a)-y*Math.sin(a), x*Math.sin(a)+y*Math.cos(a), z); };
   const mid=pinY(90);
-  A('Spark plug',0,HEAD+0.46,0.07); A('Cylinder head',-0.8,HEAD+0.2,0); A('Water jacket',0.835,2.3,0); A('Cylinder',-0.7,1.15,0);
+  if(!diesel) A('Spark plug',0,HEAD+0.46,0.07); else { A('Injector',0.1,HEAD+0.7,0.08); A('Glow plug',-0.22,HEAD+0.6,-0.2); A('Fuel injection pump',1.56,1.9,-0.05); A('High-pressure fuel line',1.15,HEAD+0.82,-0.25); }
+  A('Cylinder head',-0.8,HEAD+0.2,0); A('Water jacket',0.835,2.3,0); A('Cylinder',-0.7,1.15,0);
   A('Piston',-0.36,mid-0.02,0.6,()=>lv.set(-0.36,piston.position.y-0.02,0.6));
   A('Piston rings',0.45,mid+0.14,0.4,()=>lv.set(0.45,piston.position.y+0.14,0.4));
   A('Wrist pin',0,mid,0.64,()=>lv.set(0,piston.position.y,0.64));
@@ -789,7 +827,7 @@ function pose(e,a,two,time){
   e.gas.scale.y=h; e.gas.position.y=top+h/2;
   let spark, color, glow=0;
   if(!two){
-    const s=state4(a); spark=s.spark; color=STROKES4[s.i].color;
+    const s=state4(a); spark=e.diesel?false:s.spark; color=e.diesel?dcolor(s.i,a):STROKES4[s.i].color;
     if(s.i===2) glow=1-(a-360)/180;
     e.vIn.v.position.y=-0.16*s.intake; e.vEx.v.position.y=-0.16*s.exhaust;
     e.vIn.cam.rotation.z=rad((a-90)/2); e.vEx.cam.rotation.z=rad((a-630)/2);
@@ -804,6 +842,7 @@ function pose(e,a,two,time){
     e.caseGas.material.opacity= a<TR_OPEN?0.15+0.3*a/TR_OPEN:0.15;
   }
   e.gasMat.color.setHex(color); e.gasMat.opacity=0.18+0.45*Math.min(1,0.25/h)+0.35*Math.max(0,glow);
+  if(e.spray){ const inj=a>=352&&a<395, len=Math.min(0.3,Math.max(0.05,h*0.95)); e.spray.visible=inj; if(inj){ const k=Math.min(1,(a-352)/8); e.spray.scale.set(len*k*(0.9+Math.random()*0.2),len*k,len*k*(0.9+Math.random()*0.2)); } }
   e.spark.visible=spark; if(spark) e.spark.scale.setScalar(0.7+Math.random()*0.7);
   e.flash.intensity=spark?2.5:2*Math.max(0,glow);
 }
@@ -838,7 +877,7 @@ function fit(keep){
 const SVG='http://www.w3.org/2000/svg';
 function buildLabels(){
   $('labels').innerHTML=''; $('leads').innerHTML=''; labelSet=[];
-  const model=!scene||mode==='Q'?null:isOut()?out:mode==='2'?eng2:eng4;
+  const model=!scene||mode==='Q'?null:isOut()?out:mode==='2'?eng2:mode==='D'?engD:eng4;
   if(!model) return;
   labelSet=model.anchors.map(a=>{
     const btn=document.createElement('button'); btn.type='button'; btn.textContent=a.text; btn.onclick=()=>pick(picked.includes(a.key)?null:a.key); $('labels').append(btn);
@@ -929,10 +968,10 @@ function init(){
   gr.addColorStop(0,'rgba(0,0,0,.42)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128);
   const blob=new THREE.Mesh(new THREE.PlaneGeometry(3.4,2.2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
   blob.rotation.x=-Math.PI/2; blob.position.set(-0.35,-1.248,0); scene.add(blob);
-  eng4=engine(false); eng2=engine(true); out=outboard();
+  eng4=engine(false); eng2=engine(true); engD=engine(false,true); out=outboard();
   // tiny parts (bolts, pins) leave no visible shadow, so they skip the shadow pass
   const bb=new THREE.Box3(), sz=new THREE.Vector3();
-  [eng4.g,eng2.g,out.g].forEach(root=>{ root.updateMatrixWorld(true); root.traverse(o=>{ if(o.isMesh&&o.castShadow){ bb.setFromObject(o); bb.getSize(sz); if(Math.max(sz.x,sz.y,sz.z)<0.09) o.castShadow=false; } }); });
+  [eng4.g,eng2.g,engD.g,out.g].forEach(root=>{ root.updateMatrixWorld(true); root.traverse(o=>{ if(o.isMesh&&o.castShadow){ bb.setFromObject(o); bb.getSize(sz); if(Math.max(sz.x,sz.y,sz.z)<0.09) o.castShadow=false; } }); });
   window.__merge=out.mergeStatic();
   applyPR=()=>{ renderer.setPixelRatio(PR); const W=view.clientWidth,H=view.clientHeight; if(W&&H) renderer.setSize(W,H); };
   const resize=()=>{ const W=view.clientWidth,H=view.clientHeight; if(!W||!H) return; renderer.setSize(W,H); camera.aspect=W/H; camera.updateProjectionMatrix(); fit(); };
@@ -959,27 +998,29 @@ function init(){
 /* ---- Panels ---- */
 let live=null;
 const el=(tag,html,cls)=>{ const e=document.createElement(tag); if(html!=null) e.innerHTML=html; if(cls) e.className=cls; return e; };
-function enginePanel(two){
+function enginePanel(two,dsl){
+  const DTAB='<tr><th></th><th>Diesel</th><th>Petrol</th></tr><tr><td>Ignition</td><td>Heat of compression</td><td>Spark plug</td></tr><tr><td>Takes in</td><td>Air only</td><td>Air and fuel</td></tr><tr><td>Compression ratio</td><td>About 15:1 to 22:1</td><td>About 8:1 to 12:1</td></tr><tr><td>Fuel</td><td>Injected at very high pressure</td><td>Carburettor or lower-pressure injection</td></tr><tr><td>Build</td><td>Heavier and stronger</td><td>Lighter</td></tr><tr><td>Fuel use</td><td>Usually lower for the same work</td><td>Usually higher</td></tr>';
   const P=$('panel'); P.innerHTML='';
   const name=el('h3'), text=el('p'), states=el('div');
-  P.append(el('h2',two?'2-stroke cycle':'4-stroke cycle'),
-    el('p',two?'One power stroke every <b>1 turn</b> of the crankshaft. Ports in the cylinder wall do the job of valves.':'One power stroke every <b>2 turns</b> of the crankshaft. Valves control what goes in and out.'),
+  P.append(el('h2',two?'2-stroke cycle':dsl?'Diesel cycle':'4-stroke cycle'),
+    el('p',two?'One power stroke every <b>1 turn</b> of the crankshaft. Ports in the cylinder wall do the job of valves.':dsl?'There is <b>no spark plug</b>. The engine squeezes air until it is hot enough to light the fuel by itself. One power stroke every <b>2 turns</b>.':'One power stroke every <b>2 turns</b> of the crankshaft. Valves control what goes in and out.'),
     name,text,states);
-  const MORE=document.createElement('details'); MORE.className='grp'; MORE.innerHTML='<summary><span>More</span><small>on the boat, 2-stroke vs 4-stroke</small></summary>'; P.append(MORE);
+  const MORE=document.createElement('details'); MORE.className='grp'; MORE.innerHTML='<summary><span>More</span><small>on the boat, compared with others</small></summary>'; P.append(MORE);
   MORE.append(el('h3','On the boat'));
-  MORE.append(el('p',two?'Oil is mixed with the fuel, or injected by an oil pump, because the mixture passes through the crankcase. Use the oil type and ratio in the engine maker\'s manual. Too little oil can seize the engine.':'Engine oil stays in its own sump and does not mix with the fuel. Check the dipstick before use and change the oil and filter as the manual says.'));
-  MORE.append(el('h3','Compare'));
-  MORE.append(el('table','<tr><th></th><th>2-stroke</th><th>4-stroke</th></tr><tr><td>Turns per power stroke</td><td>1</td><td>2</td></tr><tr><td>Weight for the same power</td><td>Usually lighter</td><td>Usually heavier</td></tr><tr><td>Parts</td><td>Fewer, simpler</td><td>More: valves, camshaft</td></tr><tr><td>Fuel use and smoke</td><td>Often higher, especially older carburetted types</td><td>Usually lower and quieter</td></tr>'));
+  MORE.append(el('p',two?'Oil is mixed with the fuel, or injected by an oil pump, because the mixture passes through the crankcase. Use the oil type and ratio in the engine maker\'s manual. Too little oil can seize the engine.':dsl?'Diesel fuel must be clean and free of water. Change the fuel filter and water separator on time, and bleed air out of the fuel system after running dry. Never use petrol in a diesel. Glow plugs help a cold start. Check the oil on the dipstick before use.':'Engine oil stays in its own sump and does not mix with the fuel. Check the dipstick before use and change the oil and filter as the manual says.'));
+  MORE.append(el('h3',dsl?'Diesel or petrol':'Compare'));
+  MORE.append(el('table',dsl?DTAB:'<tr><th></th><th>2-stroke</th><th>4-stroke</th></tr><tr><td>Turns per power stroke</td><td>1</td><td>2</td></tr><tr><td>Weight for the same power</td><td>Usually lighter</td><td>Usually heavier</td></tr><tr><td>Parts</td><td>Fewer, simpler</td><td>More: valves, camshaft</td></tr><tr><td>Fuel use and smoke</td><td>Often higher, especially older carburetted types</td><td>Usually lower and quieter</td></tr>'));
   MORE.append(el('p','This is a single cylinder in slow motion. Timing angles are typical teaching values and differ between engines.','mute'));
   let last='';
   live=()=>{
     const a=two?angle%360:angle; let n,t,list;
-    if(two){ const s=state2(a); n=STROKES2[s.i].name; t=STROKES2[s.i].text; list=[['Exhaust port',s.ex],['Transfer port',s.tr],['Reed valve',s.reed],['Spark',s.spark]]; }
+    if(dsl){ const s=state4(a), inj=a>=352&&a<395; n=STROKESD[s.i].name; t=STROKESD[s.i].text; list=[['Intake valve',s.intake>0.02],['Exhaust valve',s.exhaust>0.02],['Fuel injection',inj]]; }
+    else if(two){ const s=state2(a); n=STROKES2[s.i].name; t=STROKES2[s.i].text; list=[['Exhaust port',s.ex],['Transfer port',s.tr],['Reed valve',s.reed],['Spark',s.spark]]; }
     else { const s=state4(a); n=STROKES4[s.i].name; t=STROKES4[s.i].text; list=[['Intake valve',s.intake>0.02],['Exhaust valve',s.exhaust>0.02],['Spark',s.spark]]; }
     const key=n+list.map(x=>x[1]).join();
     if(key===last) return; last=key;
     name.textContent=n; text.textContent=t; $('badge').textContent=n;
-    states.innerHTML=list.map(([k,v])=>`<div class="state"><span>${k}</span><b>${k==='Spark'?(v?'FIRING':'off'):(v?'OPEN':'closed')}</b></div>`).join('');
+    states.innerHTML=list.map(([k,v])=>`<div class="state"><span>${k}</span><b>${k==='Spark'?(v?'FIRING':'off'):k==='Fuel injection'?(v?'SPRAYING':'off'):(v?'OPEN':'closed')}</b></div>`).join('');
   };
 }
 const PART_INFO=[
@@ -1244,7 +1285,9 @@ const QUIZ=[
  ['What does the kill switch lanyard do?',['Stops the engine if the operator moves away from the controls','Raises the engine out of the water','Chokes the engine for starting'],0,'Pulling the clip cuts the ignition. Always clip it to yourself.'],
  ['Which part carries power from the crankshaft down to the gearcase?',['The tell-tale','The driveshaft','The thermostat'],1,'The driveshaft runs down the midsection to the gears.'],
  ['The gear oil drains out milky. What does this tell you?',['The oil is new','The engine is overheating','Water is getting into the gearcase'],2,'Water mixes with the oil. Find and replace the damaged seal.'],
- ['What should you do before working near the propeller?',['Take off the kill switch clip and disconnect the battery','Run the engine in gear to warm it up','Remove the cowling first'],0,'Make it impossible for the engine to start before touching the propeller.']];
+ ['What should you do before working near the propeller?',['Take off the kill switch clip and disconnect the battery','Run the engine in gear to warm it up','Remove the cowling first'],0,'Make it impossible for the engine to start before touching the propeller.'],
+ ['What lights the fuel in a diesel engine?',['A spark plug','The heat of the compressed air','The glow plug, all the time'],1,'Squeezing the air heats it above the fuel\'s ignition point. Glow plugs only help a cold start.'],
+ ['What does a diesel engine draw in on its intake stroke?',['Air only','Air and fuel mixed','Fuel only'],0,'Fuel is injected near the top of the compression stroke, so only air comes in.']];
 function quizPanel(){
   const P=$('panel'); live=null; $('badge').textContent='Quiz';
   let i=0, score=0;
@@ -1269,10 +1312,10 @@ function syncChips(){
 }
 function go(m){
   mode=m; sys='all'; look='cut'; picked=[]; onPick=null; focus=null; $('tip').classList.remove('on'); $('tip').innerHTML='';
-  try{ history.replaceState(null,'',({'4':'#four','2':'#two','O':'#outboard','F':'#fault','A':'#service','Q':'#quiz'})[m]); }catch(e){}
-  [['t4','4'],['t2','2'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
-  if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
-  const eng=m==='4'||m==='2';
+  try{ history.replaceState(null,'',({'4':'#four','2':'#two','D':'#diesel','O':'#outboard','F':'#fault','A':'#service','Q':'#quiz'})[m]); }catch(e){}
+  [['t4','4'],['t2','2'],['tD','D'],['tO','O'],['tF','F'],['tA','A'],['tQ','Q']].forEach(([id,k])=>$(id).setAttribute('aria-pressed',k===m));
+  if(scene){ out.restoreAll(); eng4.g.visible=m==='4'||m==='Q'; eng2.g.visible=m==='2'; engD.g.visible=m==='D'; out.g.visible=m==='O'||m==='F'||m==='A'; out.setView('cut'); out.highlight(null); }
+  const eng=m==='4'||m==='2'||m==='D';
   $('speed').parentElement.hidden=(m==='F'||m==='A'); $('step').hidden=!eng; $('angleRow').hidden=!eng; $('lab').hidden=m==='Q';
   $('look').hidden=$('sys').hidden=m!=='O'; $('view').classList.toggle('tall',m==='O'); syncChips();
   $('angle').max=m==='2'?359:719; angle%=m==='2'?360:720;
@@ -1280,13 +1323,13 @@ function go(m){
   document.querySelector('.stage').hidden=m==='Q';
   document.querySelector('main').style.gridTemplateColumns=m==='Q'?'minmax(0,1fr)':'';
   buildLabels();
-  if(m==='F') faultPanel(); else if(m==='A') assemblyPanel(); else if(m==='O') outboardPanel(); else if(m==='Q') quizPanel(); else enginePanel(m==='2');
+  if(m==='F') faultPanel(); else if(m==='A') assemblyPanel(); else if(m==='O') outboardPanel(); else if(m==='Q') quizPanel(); else enginePanel(m==='2',m==='D');
   fit();
 }
 [...$('look').children].forEach(b=>b.onclick=()=>{ look=b.dataset.v; if(look==='full') sys='all'; if(out) out.setView(look); syncChips(); fit(); });
 [...$('sys').children].forEach(b=>b.onclick=()=>{ sys=b.dataset.v; if(look==='full'&&sys!=='all'){ look='cut'; if(out) out.setView(look); } syncChips(); fit(); });
 $('lab').onclick=()=>{ labelsOn=!labelsOn; $('lab').textContent=labelsOn?'Hide labels':'Show labels'; fit(); };
-$('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go('O'); $('tQ').onclick=()=>go('Q'); $('tF').onclick=()=>go('F'); $('tA').onclick=()=>go('A');
+$('t4').onclick=()=>go('4'); $('t2').onclick=()=>go('2'); $('tO').onclick=()=>go('O'); $('tQ').onclick=()=>go('Q'); $('tF').onclick=()=>go('F'); $('tA').onclick=()=>go('A'); $('tD').onclick=()=>go('D');
 const setPlay=v=>{ playing=v; $('play').textContent=v?'Pause':'Play'; };
 $('play').onclick=()=>setPlay(!playing);
 $('step').onclick=()=>{ setPlay(false); angle=((Math.floor(angle/180)+1)*180+90)%(mode==='2'?360:720); };
@@ -1294,7 +1337,7 @@ $('cam').onclick=()=>fit();
 $('angle').oninput=e=>{ setPlay(false); angle=+e.target.value; };
 try{ if(!window.THREE) throw 0; init(); }
 catch(e){ scene=null; $('badge').textContent='3D could not start. Check the internet connection and reload.'; }
-go(({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); addEventListener('hashchange',()=>{const m=({'#four':'4','#two':'2','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]; if(m&&m!==mode) go(m);}); setPlay(playing);
+go(({'#four':'4','#two':'2','#diesel':'D','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]||'4'); addEventListener('hashchange',()=>{const m=({'#four':'4','#two':'2','#diesel':'D','#outboard':'O','#fault':'F','#service':'A','#quiz':'Q'})[location.hash]; if(m&&m!==mode) go(m);}); setPlay(playing);
 let prev=0, spin=0, time=0, fAvg=16, fN=0, okRun=0, quietUntil=0;
 // keep the frame rate smooth on any device: lower the render resolution if frames run long, restore it when there is room
 function tune(dt){
@@ -1306,11 +1349,12 @@ requestAnimationFrame(function loop(now){
   requestAnimationFrame(loop);
   const raw=(now-prev)/1000, dt=Math.min(0.05,raw)||0; prev=now;
   if(playing){ const d=+$('speed').value*dt; angle=(angle+d)%(mode==='2'?360:720); spin+=d; time+=dt*1.2; }
-  if(mode==='4' || mode==='2'){ $('angle').value=Math.floor(angle); }
+  if(mode==='4' || mode==='2' || mode==='D'){ $('angle').value=Math.floor(angle); }
   if(live) live();
   if(!scene || mode==='Q') return;
   if(mode==='4') pose(eng4,angle,false,time);
   else if(mode==='2') pose(eng2,angle,true,time);
+  else if(mode==='D') pose(engD,angle,false,time);
   else out.update(spin,time);
   stepView();
   if(shadowTick++%(playing?2:3)===0) renderer.shadowMap.needsUpdate=true;

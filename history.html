@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0}:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}</style>
+<title>Streams of time</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="An interactive world history timeline in the style of a wall chart, like Adams' Synchronological Chart. Drag and pinch across 6,000 years of coloured streams for empires and nations, search for a name, and see what was happening everywhere in the same year. Includes a lane for Jamaica and the Caribbean.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Barlow+Semi+Condensed:wght@400;500;700&display=swap">
+<style>
+/* layout: header, chart fills the screen, "in this year" panel below */
+:root{--bg:#eef0e8;--fg:#1c2433;--mute:#5d6675;--line:#1c243322;--panel:#f9faf5;--accent:#b0203a;--band:#1c243308}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111722;--fg:#e8e6da;--mute:#9aa3b2;--line:#e8e6da22;--panel:#19202e;--accent:#ff7a85;--band:#ffffff07;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111722;--fg:#e8e6da;--mute:#9aa3b2;--line:#e8e6da22;--panel:#19202e;--accent:#ff7a85;--band:#ffffff07;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.35 "Barlow Semi Condensed",system-ui,sans-serif;}
+*{box-sizing:border-box}
+header,#panel,.tools{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{padding-block:10px 4px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font:400 26px/1 "IM Fell English SC",Georgia,serif;margin:0;flex:1 1 auto}
+input[type=search]{flex:1 1 150px;max-width:260px;min-width:0}
+input[type=search],button{font:500 16px "Barlow Semi Condensed",system-ui,sans-serif;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+button{cursor:pointer;min-width:38px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tools{display:flex;gap:6px;padding-block:4px 8px;overflow-x:auto;flex:none}
+.tools button{white-space:nowrap;flex:none}
+#stage{border-bottom:2px solid var(--fg)}
+#axis{display:block;width:100%;height:30px;position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--bg);border-block:2px solid var(--fg)}
+body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+#c{display:block;width:100%;touch-action:pan-y;cursor:grab}
+#panel{background:var(--panel);padding-block:12px 32px;scroll-margin-top:40px}
+#panel h2{font:400 24px "IM Fell English SC",Georgia,serif;margin:0 0 4px;font-variant-numeric:tabular-nums}
+#panel p{margin:4px 0 8px;max-width:65ch}
+.row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--line)}
+.row b{color:var(--mute);font-weight:500}
+.chip{display:inline-block;border:0;background:none;padding:2px 8px 2px 0;min-width:0;text-align:left}
+.chip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.meta{color:var(--mute)}
+</style>
+</head>
+<body>
+<header><h1>Streams of time</h1><input type="search" id="q" placeholder="Find Rome, Maroons, 1494…" list="names" aria-label="Find a place, people, event or year"><datalist id="names"></datalist></header>
+<div class="tools">
+<button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button>
+<button data-go="1200,2040">Last 800 years</button><button data-go="-4000,2040">All of history</button><button data-go="-800,600">Classical age</button><button data-go="500,1550">Middle ages</button><button data-go="1450,2040">Modern</button><button data-go="1450,2040">Jamaica's story</button>
+</div>
+<canvas id="axis" aria-hidden="true"></canvas>
+<div id="stage"><canvas id="c" tabindex="0" aria-label="Timeline chart. Arrow keys move through time, plus and minus zoom."></canvas></div>
+<section id="panel" aria-live="polite"></section>
+<script>
+const REG=["Europe","West Asia","Africa","South Asia","East Asia","Americas","Caribbean"];
+/* name|region|start|end|hue|note */
+const P=`Minoans|0|-2700|-1450|200|Bronze Age sea culture of Crete.
+Mycenaeans|0|-1700|-1100|260|Palace kingdoms of early Greece.
+Greek city-states|0|-800|-338|210|Athens, Sparta and their rivals: democracy, philosophy, theatre.
+Macedon|0|-359|-168|285|Philip II and Alexander, who conquered as far as the Indus.
+Roman Republic|0|-509|-27|350|Elected magistrates and a Senate, until civil war ended it.
+Roman Empire|0|-27|476|345|Ruled the whole Mediterranean. The western half fell in 476.
+Byzantine Empire|0|330|1453|280|The eastern Roman state, ruled from Constantinople.
+Frankish realm|0|481|843|30|Merovingians and Carolingians, including Charlemagne.
+Vikings|0|793|1066|190|Norse raiders, traders and settlers.
+Holy Roman Empire|0|962|1806|45|A loose union of German and central European states.
+England|0|927|1707|0|Unified kingdom until union with Scotland.
+France|0|843|2026|225|From West Francia to the modern republic.
+Spain|0|1479|2026|40|Crowns united; built a vast American empire.
+Britain|0|1707|2026|355|At its height the largest empire in history.
+Russia|0|1547|1917|130|Tsardom and then empire.
+Soviet Union|0|1922|1991|5|Communist federation, a superpower of the Cold War.
+Sumer|1|-4000|-2004|35|First cities and cuneiform writing in southern Iraq.
+Babylon|1|-1894|-539|20|Home of Hammurabi's law code.
+Hittites|1|-1650|-1180|300|Anatolian empire that fought Egypt at Kadesh.
+Phoenicians|1|-1500|-539|320|Seafaring traders who spread an alphabet.
+Israel and Judah|1|-1000|-586|215|Iron Age Hebrew kingdoms.
+Assyria|1|-1365|-609|10|Iron Age military empire of northern Iraq.
+Achaemenid Persia|1|-550|-330|275|Cyrus to Darius III, from the Aegean to the Indus.
+Seleucids|1|-312|-63|180|Greek-ruled heirs of Alexander in Asia.
+Parthians|1|-247|224|55|Persian rivals of Rome.
+Sasanian Persia|1|224|651|295|The last pre-Islamic Persian empire.
+Caliphates|1|632|1258|145|Rashidun, Umayyad and Abbasid rule; a golden age of learning.
+Seljuks|1|1037|1194|100|Turkish sultans of Persia and Anatolia.
+Ottoman Empire|1|1299|1922|160|Turkish empire across three continents.
+Safavid Persia|1|1501|1736|270|Made Iran a Shia state.
+Iran|1|1925|2026|120|Pahlavi monarchy, then the Islamic Republic from 1979.
+Saudi Arabia|1|1932|2026|90|Kingdom unified by Ibn Saud.
+Ancient Egypt|2|-3100|-332|45|Pharaohs and pyramids along the Nile.
+Kush|2|-1070|350|15|Nubian kingdom whose kings once ruled Egypt.
+Carthage|2|-814|-146|320|North African sea power destroyed by Rome.
+Ptolemaic Egypt|2|-305|-30|205|Greek dynasty ending with Cleopatra VII.
+Aksum|2|100|940|260|Ethiopian trading empire, early to adopt Christianity.
+Ghana Empire|2|700|1240|50|Gold-trading empire of West Africa.
+Great Zimbabwe|2|1100|1450|25|Stone city at the centre of a southern African state.
+Mali Empire|2|1235|1600|38|Mansa Musa's realm, famed for gold and Timbuktu.
+Ethiopia|2|1270|2026|140|Solomonic monarchy until 1974; defeated Italy at Adwa.
+Benin|2|1180|1897|0|West African kingdom renowned for bronze work.
+Kongo|2|1390|1914|175|Central African kingdom drawn into the Atlantic trade.
+Songhai|2|1464|1591|290|Largest of the Sahel empires.
+Asante|2|1701|1901|55|Akan power of the Gold Coast. Many Jamaicans have Akan roots.
+Colonial rule|2|1885|1960|220|European partition and occupation of most of the continent.
+Independent nations|2|1957|2026|130|Beginning with Ghana, led by Kwame Nkrumah.
+Indus cities|3|-2600|-1900|25|Harappa and Mohenjo-daro, with planned streets and drains.
+Vedic age|3|-1500|-500|50|Period in which the Vedas were composed.
+Maurya Empire|3|-322|-185|15|Ashoka's empire across most of South Asia.
+Kushans|3|30|375|300|Silk Road empire linking India and Central Asia.
+Gupta Empire|3|320|550|40|Classical flowering of science and art; use of zero.
+Chola|3|848|1279|160|Tamil sea power.
+Delhi Sultanate|3|1206|1526|120|Muslim dynasties ruling northern India.
+Vijayanagara|3|1336|1646|330|Great southern Indian kingdom.
+Mughal Empire|3|1526|1857|175|Builders of the Taj Mahal.
+British India|3|1757|1947|355|Company rule, then Crown rule from 1858.
+India and Pakistan|3|1947|2026|100|Independence and partition.
+Shang|4|-1600|-1046|30|Earliest Chinese dynasty with written records.
+Zhou|4|-1046|-256|55|Era of Confucius and Laozi.
+Qin|4|-221|-206|0|First unified empire.
+Han|4|-206|220|350|Paper and the Silk Road.
+Divided China|4|220|581|250|Three Kingdoms and the dynasties after.
+Tang|4|618|907|35|Cosmopolitan golden age.
+Song|4|960|1279|160|Printing, gunpowder, compass.
+Mongol Empire|4|1206|1368|110|Largest contiguous land empire.
+Ming|4|1368|1644|20|Treasure fleets and the Great Wall as seen today.
+Qing|4|1644|1912|280|The last imperial dynasty.
+China (republics)|4|1912|2026|5|Republic, then People's Republic from 1949.
+Japan|4|250|2026|325|From the Yamato court to the modern state.
+Korea|4|918|1910|195|Goryeo and Joseon kingdoms.
+Caral|5|-2600|-1800|40|One of the oldest cities in the Americas, in Peru.
+Olmec|5|-1500|-400|140|Early Mexican culture known for colossal heads.
+Maya|5|-750|1697|160|Writing, astronomy and city-states; Maya peoples live on today.
+Teotihuacan|5|1|650|20|Huge city of pyramids in central Mexico.
+Moche and Wari|5|100|1100|300|Andean states before the Inca.
+Aztec|5|1428|1521|0|Mexica empire ruled from Tenochtitlan.
+Inca|5|1438|1533|50|Andean empire joined by roads.
+Colonial Americas|5|1521|1825|230|European conquest and settlement.
+United States|5|1776|2026|215|Independent from 1776.
+Latin American republics|5|1810|2026|100|Independence from Spain and Portugal.
+Canada|5|1867|2026|355|Confederation onwards.
+Taíno|6|600|1550|170|First Jamaicans known by name, who called the island Xaymaca. Their descendants' heritage survives.
+Spanish Jamaica|6|1509|1655|40|Spanish settlement. Taíno numbers collapsed; enslaved Africans were brought in.
+British Jamaica|6|1655|1962|355|Plantation colony built on slavery, then Crown Colony.
+Maroons|6|1655|2026|125|Free communities who fought the British and won treaties in 1739.
+Haiti|6|1804|2026|225|Born of the only successful slave revolution to found a state.
+Cuba|6|1902|2026|300|Republic, then revolutionary state from 1959.
+Jamaica|6|1962|2026|95|Independent on 6 August 1962.`.split("\n").map(s=>{const [n,r,a,b,h,d]=s.split("|");return{n,r:+r,a:+a,b:+b,h:+h,d}});
+/* year|region|name|note */
+const E=`-3200|1|Writing|Cuneiform appears in Sumer.
+-2560|2|Great Pyramid|Completed for Khufu at Giza.
+-1754|1|Hammurabi's code|One of the earliest long law codes.
+-776|0|First Olympics|Traditional date.
+-563|3|The Buddha|Born around this time; dates are debated.
+-551|4|Confucius|Traditional birth year.
+-44|0|Caesar killed|The Ides of March.
+30|1|Jesus crucified|About 30 to 33 CE.
+105|4|Paper|Cai Lun's improved papermaking.
+622|1|Hijra|Start of the Islamic calendar.
+1066|0|Hastings|Norman conquest of England.
+1215|0|Magna Carta|Limits placed on the English king.
+1324|2|Mansa Musa's hajj|His gold spending shook Cairo's market.
+1347|0|Black Death|Plague sweeps Europe.
+1440|0|Printing press|Gutenberg's movable type.
+1492|5|Columbus arrives|Lasting contact between Europe and the Americas.
+1494|6|Columbus in Jamaica|He lands on the island in May.
+1692|6|Port Royal quake|Much of the town sinks into the sea.
+1760|6|Tacky's Revolt|Major uprising of enslaved people in St Mary.
+1789|0|French Revolution|The Bastille falls.
+1831|6|Sam Sharpe rising|The Christmas Rebellion hastens abolition.
+1834|6|Abolition|Slavery ends in law; full freedom in 1838.
+1865|6|Morant Bay|Rebellion led by Paul Bogle.
+1914|0|World War I|1914 to 1918.
+1914|6|UNIA founded|Marcus Garvey starts the movement in Kingston.
+1939|0|World War II|1939 to 1945.
+1945|4|Hiroshima|First atomic bomb used in war.
+1969|5|Moon landing|Apollo 11.
+1991|0|Web opens|The World Wide Web becomes public.`.split("\n").map(s=>{const [y,r,n,d]=s.split("|");return{y:+y,r:+r,n,d}});
+
+/* pack overlapping streams into rows within each region */
+const rows=REG.map(()=>[]);
+[...P].sort((x,y)=>x.a-y.a||x.b-y.b).forEach(p=>{const L=rows[p.r];let i=L.findIndex(e=>e<=p.a);if(i<0)i=L.length;L[i]=p.b;p.row=i});
+
+const c=document.getElementById("c"),g=c.getContext("2d"),panel=document.getElementById("panel");
+const MIN=-4100,MAX=2040,ax=document.getElementById('axis'),ag=ax.getContext('2d');let cur=1700,v0=1200,v1=2040,W=0,H=0,sel=null,lanes=[];
+const X=y=>(y-v0)/(v1-v0)*W, Y=x=>v0+x/W*(v1-v0);
+const yr=y=>{y=Math.round(y);return y<=0?`${Math.max(1,-y)} BCE`:`${y} CE`};
+function clamp(){const s=Math.min(MAX-MIN,Math.max(60,v1-v0));v0=Math.min(MAX-s,Math.max(MIN,(v0+v1-s)/2));v1=v0+s;cur=Math.min(v1-s*.03,Math.max(v0+s*.03,cur))}
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+let queued=false;function draw(){if(!queued){queued=true;requestAnimationFrame(render)}}
+const ROW=30,HEAD=30;
+function size(cv,ctx,w,h){const d=devicePixelRatio||1;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h)}
+const F=(n,w=500)=>`${w} ${n}px 'Barlow Semi Condensed',sans-serif`;
+function fit(t,room){if(g.measureText(t).width<=room)return t;while(t.length>2&&g.measureText(t+'…').width>room)t=t.slice(0,-1);return t.length>2?t+'…':''}
+function render(){queued=false;
+W=c.clientWidth;let y=0;lanes=rows.map(r=>{const l={y,h:HEAD+r.length*ROW+8};y+=l.h;return l});H=y;c.style.height=H+'px';size(c,g,W,H);size(ax,ag,W,30);
+const fg=css("--fg"),mute=css("--mute"),line=css("--line"),acc=css("--accent"),band=css("--band");
+const step=[10,20,50,100,200,500,1000,2000].find(s=>s/(v1-v0)*W>70)||2000;
+ag.font=F(13);ag.textBaseline="middle";ag.textAlign="center";
+g.textBaseline="middle";
+for(let t=Math.ceil(v0/step)*step;t<=v1;t+=step){g.fillStyle=line;g.fillRect(X(t),0,1,H);const x=X(t);if(x>26&&x<W-26){ag.fillStyle=mute;ag.fillText(t===0?"1 CE":yr(t),x,15)}}
+lanes.forEach((l,i)=>{if(i%2){g.fillStyle=band;g.fillRect(0,l.y,W,l.h)}g.fillStyle=line;g.fillRect(0,l.y,W,1)});
+P.forEach(p=>{const l=lanes[p.r],x=X(p.a),w=Math.max(3,X(p.b)-x),h=24,py=l.y+HEAD+p.row*ROW;p.box=[x,py,w,h];
+if(x>W||x+w<0)return;
+g.globalAlpha=!sel||sel===p?1:.35;g.beginPath();g.roundRect(x+.5,py,w-1,h,Math.min(5,w/2));g.fillStyle=`hsl(${p.h} 62% 74%)`;g.fill();if(sel===p){g.strokeStyle=fg;g.lineWidth=2;g.stroke()}
+g.font=F(14);g.textAlign="left";const lx=Math.max(x,0)+6,room=Math.min(x+w,W)-lx-4,my=py+h/2+1;
+if(g.measureText(p.n).width<=room){g.fillStyle="#141a26";g.fillText(p.n,lx,my)}
+else{const next=Math.min(W,...P.filter(o=>o.r===p.r&&o.row===p.row&&o.a>p.a).map(o=>X(o.a))),out=next-(x+w)-8,t=out>24?fit(p.n,out):'';
+if(t){g.fillStyle=fg;g.fillText(t,x+w+4,my)}else{g.fillStyle="#141a26";g.fillText(fit(p.n,room),lx,my)}}
+g.globalAlpha=1});
+lanes.forEach((l,i)=>{g.font="18px 'IM Fell English SC',Georgia,serif";g.textAlign="left";g.fillStyle=fg;const ty=l.y+HEAD/2+1;g.fillText(REG[i],8,ty);
+let edge=g.measureText(REG[i]).width+22;E.filter(e=>e.r===i).sort((a,b)=>a.y-b.y).forEach(e=>{const x=X(e.y);e.pt=null;if(x<edge||x>W-6)return;e.pt=[x,ty];
+g.fillStyle=sel===e?fg:acc;g.beginPath();g.moveTo(x,ty-5);g.lineTo(x+5,ty);g.lineTo(x,ty+5);g.lineTo(x-5,ty);g.fill();edge=x+12;
+g.font=F(12,400);const w=g.measureText(e.n).width,next=Math.min(W,...E.filter(o=>o.r===i&&o.y>e.y).map(o=>X(o.y)-6));if(x+w+10<next){g.fillStyle=mute;g.fillText(e.n,x+8,ty);edge=x+w+18}})});
+g.fillStyle=acc;g.fillRect(X(cur)-1,0,2,H);ag.fillStyle=acc;const bx=Math.min(W-36,Math.max(36,X(cur)));ag.beginPath();ag.roundRect(bx-34,4,68,22,11);ag.fill();ag.fillStyle=css("--bg");ag.fillText(yr(cur),bx,16);
+if(!sel)show()}
+function chip(p,i){return `<button class="chip" data-i="${i}"><i style="background:hsl(${p.h} 58% 60%)"></i>${p.n}</button>`}
+let last="";
+function show(){let h;
+if(sel){const isE="y" in sel;h=`<h2>${sel.n}</h2><p class="meta">${isE?yr(sel.y):yr(sel.a)+" to "+(sel.b>=2026?"today":yr(sel.b))} · ${REG[sel.r]}</p><p>${sel.d}</p><button data-close>See what else was happening</button>`}
+else{const t=Math.round(cur);h=`<h2>In ${yr(t)}</h2>`+REG.map((r,i)=>{const l=P.map((p,j)=>p.r===i&&p.a<=t&&p.b>=t?chip(p,j):"").join("");return `<div class="row"><b>${r}</b><div>${l||'<span class="meta">Not charted</span>'}</div></div>`}).join("")+`<p class="meta">Tap the chart to move the red line. Dates before about 600 BCE are approximate, and the chart shows selected states, not every people.</p>`}
+if(h!==last){panel.innerHTML=last=h}}
+function zoom(f,px=W/2){const a=Y(px),s=Math.min(MAX-MIN,Math.max(40,(v1-v0)*f));v0=a-px/W*s;v1=v0+s;clamp();draw()}
+function pick(o){sel=o;if(o){const a="y" in o?o.y:o.a,b="y" in o?o.y:o.b,s=Math.max((b-a)*1.6,"y" in o?300:200);v0=(a+b)/2-s/2;v1=v0+s;clamp();cur=(a+b)/2}show();draw();if(o){const r=rows.slice(0,o.r).reduce((n,r)=>n+HEAD+r.length*ROW+8,0);scrollTo({top:c.getBoundingClientRect().top+scrollY+r-40,behavior:'smooth'})}}
+function hit(x,y){const e=E.find(e=>e.pt&&Math.abs(e.pt[0]-x)<12&&Math.abs(e.pt[1]-y)<14);if(e)return e;return P.find(p=>{const [a,b,w,h]=p.box;return x>=a-3&&x<=a+w+3&&y>=b-3&&y<=b+h+3})}
+const ptr=new Map();let moved=0,gap=0;
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);if(!ptr.size)moved=0;ptr.set(e.pointerId,e.offsetX);gap=0};
+c.onpointermove=e=>{if(!ptr.has(e.pointerId))return;const before=[...ptr.values()],old=ptr.get(e.pointerId);ptr.set(e.pointerId,e.offsetX);moved+=Math.abs(e.offsetX-old);
+if(ptr.size===1){const dy=(e.offsetX-old)/W*(v1-v0);v0-=dy;v1-=dy;if(moved>6)sel=null;clamp();draw()}
+else{const [a,b]=[...ptr.values()],n=Math.abs(a-b);if(gap>10&&n>10)zoom(gap/n,(a+b)/2);gap=n;moved=99}};
+c.onpointerup=e=>{if(ptr.size===1&&moved<7){const o=hit(e.offsetX,e.offsetY);sel=o||null;cur=Y(e.offsetX);show();draw()}ptr.delete(e.pointerId);gap=0};
+c.onpointercancel=e=>{ptr.delete(e.pointerId);gap=0};
+c.addEventListener("wheel",e=>{e.preventDefault();if(Math.abs(e.deltaX)>Math.abs(e.deltaY)){const d=e.deltaX/W*(v1-v0);v0+=d;v1+=d;clamp();draw()}else zoom(Math.exp(e.deltaY*.0015),e.offsetX)},{passive:false});
+c.onkeydown=e=>{const s=(v1-v0)*.1;if(e.key==="ArrowLeft"){v0-=s;v1-=s}else if(e.key==="ArrowRight"){v0+=s;v1+=s}else if(e.key==="+"||e.key==="=")return zoom(.7);else if(e.key==="-")return zoom(1.4);else return;e.preventDefault();sel=null;clamp();draw()};
+panel.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("close" in b.dataset){sel=null;show();draw()}else pick(P[b.dataset.i])};
+document.getElementById("zin").onclick=()=>zoom(.6);document.getElementById("zout").onclick=()=>zoom(1.6);
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{[v0,v1]=b.dataset.go.split(",").map(Number);sel=null;clamp();draw()});
+document.getElementById("names").innerHTML=[...P,...E].map(o=>`<option value="${o.n}">`).join("");
+const q=document.getElementById("q");
+q.onchange=()=>{const s=q.value.trim().toLowerCase();if(!s)return;
+const m=s.match(/^(\d{1,4})\s*(bce|bc|ce|ad)?$/);
+if(m){const t=(m[2]||"").startsWith("b")?-m[1]:+m[1];v0=t-100;v1=t+100;sel=null;clamp();draw()}
+else{const all=[...P,...E],o=all.find(o=>o.n.toLowerCase()===s)||all.find(o=>o.n.toLowerCase().includes(s));
+if(o)pick(o);else{sel=null;last="";panel.innerHTML="<p>Nothing on the chart matches that. Try an empire, an event or a year such as 1494.</p>";return}}q.blur()};
+new ResizeObserver(draw).observe(c);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true});
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",draw);
+document.fonts&&document.fonts.ready.then(draw);
+</script>
+</body>
+
+</html>

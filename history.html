@@ -4,22 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>body{margin:0}:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}</style>
-<title>Streams of time</title>
+<title>Chart of history</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="An interactive world history timeline in the style of a wall chart, like Adams' Synchronological Chart. Drag and pinch across 6,000 years of coloured streams for empires and nations, search for a name, and see what was happening everywhere in the same year. Includes a lane for Jamaica and the Caribbean.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Barlow+Semi+Condensed:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=IM+Fell+English:ital@0;1&display=swap">
 <style>
 /* layout: header, chart fills the screen, "in this year" panel below */
-:root{--bg:#eef0e8;--fg:#1c2433;--mute:#5d6675;--line:#1c243322;--panel:#f9faf5;--accent:#b0203a;--band:#1c243308}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111722;--fg:#e8e6da;--mute:#9aa3b2;--line:#e8e6da22;--panel:#19202e;--accent:#ff7a85;--band:#ffffff07;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#111722;--fg:#e8e6da;--mute:#9aa3b2;--line:#e8e6da22;--panel:#19202e;--accent:#ff7a85;--band:#ffffff07;color-scheme:dark}
-body{background:var(--bg);color:var(--fg);font:16px/1.35 "Barlow Semi Condensed",system-ui,sans-serif;}
+:root{--bg:#e9d9b0;--fg:#2e2012;--mute:#6b5434;--line:#5a3f1c38;--panel:#f1e4c2;--accent:#9c2a1c;--band:#7a551c0d;color-scheme:light}
+body{background:var(--bg) radial-gradient(ellipse at 50% 30%,#f4e8c855,#b8955022 70%,#8a662633);color:var(--fg);font:17px/1.35 "IM Fell English",Georgia,serif;}
 *{box-sizing:border-box}
 header,#panel,.tools{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 header{padding-block:10px 4px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-h1{font:400 26px/1 "IM Fell English SC",Georgia,serif;margin:0;flex:1 1 auto}
+header{border-bottom:4px double var(--fg)}
+h1{text-align:center;font:400 27px/1 "IM Fell English SC",Georgia,serif;margin:0;flex:1 1 auto}
 input[type=search]{flex:1 1 150px;max-width:260px;min-width:0}
-input[type=search],button{font:500 16px "Barlow Semi Condensed",system-ui,sans-serif;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+input[type=search],button{font:500 16px "IM Fell English",Georgia,serif;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
 button{cursor:pointer;min-width:38px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .tools{display:flex;gap:6px;padding-block:4px 8px;overflow-x:auto;flex:none}
@@ -39,16 +38,16 @@ body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset
 </style>
 </head>
 <body>
-<header><h1>Streams of time</h1><input type="search" id="q" placeholder="Find Rome, Maroons, 1494…" list="names" aria-label="Find a place, people, event or year"><datalist id="names"></datalist></header>
+<header><h1>Chart of History</h1><input type="search" id="q" placeholder="Find Adam, Rome, 1494…" list="names" aria-label="Find a place, people, event or year"><datalist id="names"></datalist></header>
 <div class="tools">
 <button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button>
-<button data-go="1200,2040">Last 800 years</button><button data-go="-4000,2040">All of history</button><button data-go="-800,600">Classical age</button><button data-go="500,1550">Middle ages</button><button data-go="1450,2040">Modern</button><button data-go="1450,2040">Jamaica's story</button>
+<button data-go="-4060,-2250">Adam to the Flood</button><button data-go="-2450,-1400">Patriarchs</button><button data-go="-1250,-400">Kings and prophets</button><button data-go="-250,250">Gospel age</button><button data-go="1200,2040">Last 800 years</button><button data-go="-4100,2040">All of history</button><button data-go="1450,2040">Jamaica's story</button>
 </div>
 <canvas id="axis" aria-hidden="true"></canvas>
 <div id="stage"><canvas id="c" tabindex="0" aria-label="Timeline chart. Arrow keys move through time, plus and minus zoom."></canvas></div>
 <section id="panel" aria-live="polite"></section>
 <script>
-const REG=["Europe","West Asia","Africa","South Asia","East Asia","Americas","Caribbean"];
+const REG=["Family of Adam","Europe","West Asia","Africa","South Asia","East Asia","Americas","Caribbean"];
 /* name|region|start|end|hue|note */
 const P=`Minoans|0|-2700|-1450|200|Bronze Age sea culture of Crete.
 Mycenaeans|0|-1700|-1100|260|Palace kingdoms of early Greece.
@@ -250,21 +249,85 @@ Haiti=Dessalines 1804 1806;Christophe 1807 1820;Boyer 1820 1843
 Cuba=Batista 1952 1958;Fidel Castro 1959 2008
 Jamaica=Bustamante 1962 1967;Michael Manley 1972 1980;Seaga 1980 1989;P. J. Patterson 1992 2006;Portia Simpson Miller 2012 2016;Andrew Holness 2016 2026`.split("\n").flatMap(l=>{const [k,v]=l.split("="),p=P.find(o=>o.n===k);return v.split(";").map(x=>{const m=x.match(/^(.+) (-?\d+) (-?\d+)$/),o={n:m[1],y:+m[2],z:+m[3],r:p.r,of:p};(p.m=p.m||[]).push(o);return o})});
 
+/* Bible family line, Ussher's reckoning, as Adams used */
+P.forEach(p=>p.r++);M.forEach(m=>m.r++);E.forEach(e=>e.r++);
+P.push(...`Adam|-4004|-3074|The first man in Genesis. Lived 930 years. Genesis 2 to 5.
+Eve|-4004|-3074|The first woman. Genesis gives no age; the bar follows Adam's.
+Cain|-4003|-3500|Eldest son of Adam and Eve. Genesis gives no dates.
+Abel|-4002|-3875|Second son, killed by Cain. Genesis gives no dates.
+Seth|-3874|-2962|Son of Adam. Lived 912 years.
+Enos|-3769|-2864|Son of Seth. Lived 905 years.
+Cainan|-3679|-2769|Son of Enos. Lived 910 years.
+Mahalaleel|-3609|-2714|Son of Cainan. Lived 895 years.
+Jared|-3544|-2582|Son of Mahalaleel. Lived 962 years.
+Enoch|-3382|-3017|Walked with God and was taken. 365 years.
+Methuselah|-3317|-2348|The longest life in Genesis, 969 years.
+Lamech|-3130|-2353|Father of Noah. Lived 777 years.
+Noah|-2948|-1998|Built the ark. Lived 950 years.
+Shem|-2446|-1846|Son of Noah, ancestor of Abraham.
+Ham|-2445|-2000|Son of Noah. Genesis gives no age.
+Japheth|-2448|-2000|Son of Noah. Genesis gives no age.
+Arphaxad|-2346|-1908|Son of Shem.
+Salah|-2311|-1878|Son of Arphaxad.
+Eber|-2281|-1817|Son of Salah.
+Peleg|-2247|-2008|In his days the earth was divided.
+Reu|-2217|-1978|Son of Peleg.
+Serug|-2185|-1955|Son of Reu.
+Nahor|-2155|-2007|Grandfather of Abraham.
+Terah|-2126|-1921|Father of Abraham.
+Abraham|-1996|-1821|Father of the covenant. Genesis 12 to 25.
+Sarah|-1986|-1859|Wife of Abraham, mother of Isaac.
+Isaac|-1896|-1716|Son of Abraham and Sarah.
+Jacob|-1836|-1689|Also called Israel; father of the twelve tribes.
+Joseph|-1745|-1635|Sold into Egypt, rose to govern it.
+Moses|-1571|-1451|Led the Exodus.
+Aaron|-1574|-1452|Brother of Moses, first high priest.
+Joshua|-1534|-1426|Led Israel into Canaan.
+Deborah|-1320|-1260|Judge and prophet. Dates are rough.
+Gideon|-1285|-1205|Judge of Israel. Dates are rough.
+Ruth|-1245|-1180|Moabite woman, great-grandmother of David.
+Samson|-1155|-1117|Judge of great strength.
+Samuel|-1140|-1060|Prophet who anointed Saul and David.
+Saul|-1095|-1055|First king of Israel. Bar shows his reign.
+David|-1085|-1015|King and psalmist.
+Solomon|-1033|-975|Builder of the first Temple.
+Rehoboam|-975|-958|The kingdom divided under him. Reign.
+Asa|-955|-914|King of Judah. Reign.
+Elijah|-920|-896|Prophet taken up in a whirlwind.
+Jehoshaphat|-914|-889|King of Judah. Reign.
+Elisha|-896|-838|Successor to Elijah.
+Uzziah|-810|-758|King of Judah. Reign.
+Jonah|-825|-780|Prophet sent to Nineveh. Dates are rough.
+Isaiah|-760|-698|Prophet in Jerusalem.
+Hezekiah|-726|-698|King of Judah. Reign.
+Josiah|-641|-610|Reforming king of Judah. Reign.
+Jeremiah|-647|-580|Prophet as Jerusalem fell.
+Daniel|-620|-534|Prophet in Babylon.
+Ezekiel|-622|-570|Prophet among the exiles.
+Esther|-500|-450|Queen of Persia who saved her people.
+Ezra|-500|-430|Priest and scribe of the return.
+Nehemiah|-480|-420|Rebuilt the walls of Jerusalem.
+Mary|-20|48|Mother of Jesus. Dates are traditional.
+John the Baptist|-5|29|Forerunner of Jesus.
+Jesus|-4|33|Born in Bethlehem, crucified in Jerusalem.
+Peter|1|67|Leader among the apostles.
+Paul|5|67|Apostle to the Gentiles.`.split("\n").map(l=>{const [n,a,b,d]=l.split("|");return{n,r:0,a:+a,b:+b,h:43,d,bio:1}}));
+
 /* pack overlapping streams into rows within each region */
 const rows=REG.map(()=>[]);
-[...P].sort((x,y)=>x.a-y.a||x.b-y.b).forEach(p=>{const L=rows[p.r];let i=L.findIndex(e=>e<=p.a);if(i<0)i=L.length;L[i]=p.b;p.row=i});
+[...P].sort((x,y)=>x.a-y.a||x.b-y.b).forEach(p=>{const L=rows[p.r];let i=L.findIndex(e=>e+(p.bio?45:0)<=p.a);if(i<0)i=L.length;L[i]=p.b;p.row=i});
 
 const c=document.getElementById("c"),g=c.getContext("2d"),panel=document.getElementById("panel");
-const MIN=-4100,MAX=2040,ax=document.getElementById('axis'),ag=ax.getContext('2d');let cur=1700,v0=1200,v1=2040,W=0,H=0,sel=null,lanes=[];
+const MIN=-4100,MAX=2040,ax=document.getElementById('axis'),ag=ax.getContext('2d');let cur=-3200,v0=-4060,v1=-2400,W=0,H=0,sel=null,lanes=[];
 const X=y=>(y-v0)/(v1-v0)*W, Y=x=>v0+x/W*(v1-v0);
-const yr=y=>{y=Math.round(y);return y<=0?`${Math.max(1,-y)} BCE`:`${y} CE`};
+const yr=y=>{y=Math.round(y);return y<=0?`${Math.max(1,-y)} BC`:`AD ${y}`};
 function clamp(){const s=Math.min(MAX-MIN,Math.max(60,v1-v0));v0=Math.min(MAX-s,Math.max(MIN,(v0+v1-s)/2));v1=v0+s;cur=Math.min(v1-s*.03,Math.max(v0+s*.03,cur))}
 function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
 let queued=false;function draw(){if(!queued){queued=true;requestAnimationFrame(render)}}
 const HEAD=30,TALL=rows.map((r,i)=>r.map((_,j)=>P.some(p=>p.r===i&&p.row===j&&p.m)?58:30));
 TALL.forEach(t=>{let y=0;t.off=t.map(h=>{const o=y;y+=h;return o});t.sum=y});
 function size(cv,ctx,w,h){const d=devicePixelRatio||1;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h)}
-const F=(n,w=500)=>`${w} ${n}px 'Barlow Semi Condensed',sans-serif`;
+const F=(n,w=500)=>`${w} ${n}px 'IM Fell English',Georgia,serif`;
 function fit(t,room){if(g.measureText(t).width<=room)return t;while(t.length>2&&g.measureText(t+'…').width>room)t=t.slice(0,-1);return t.length>2?t+'…':''}
 function render(){queued=false;
 W=c.clientWidth;let y=0;lanes=rows.map((r,i)=>{const l={y,h:HEAD+TALL[i].sum+8};y+=l.h;return l});H=y;c.style.height=H+'px';size(c,g,W,H);size(ax,ag,W,30);
@@ -272,28 +335,33 @@ const fg=css("--fg"),mute=css("--mute"),line=css("--line"),acc=css("--accent"),b
 const step=[10,20,50,100,200,500,1000,2000].find(s=>s/(v1-v0)*W>70)||2000;
 ag.font=F(13);ag.textBaseline="middle";ag.textAlign="center";
 g.textBaseline="middle";
-for(let t=Math.ceil(v0/step)*step;t<=v1;t+=step){g.fillStyle=line;g.fillRect(X(t),0,1,H);const x=X(t);if(x>26&&x<W-26){ag.fillStyle=mute;ag.fillText(t===0?"1 CE":yr(t),x,15)}}
-lanes.forEach((l,i)=>{if(i%2){g.fillStyle=band;g.fillRect(0,l.y,W,l.h)}g.fillStyle=line;g.fillRect(0,l.y,W,1)});
+for(let t=Math.ceil(v0/step)*step;t<=v1;t+=step){g.fillStyle=line;g.fillRect(X(t),0,1,H);const x=X(t);if(x>26&&x<W-26){ag.fillStyle=mute;ag.fillText(t===0?"AD 1":yr(t),x,15)}}
+if(100/(v1-v0)*W>8){g.fillStyle=line;for(let t=Math.ceil(v0/100)*100;t<=v1;t+=100)g.fillRect(X(t),0,.6,H)}
+lanes.forEach((l,i)=>{if(i%2){g.fillStyle=band;g.fillRect(0,l.y,W,l.h)}g.fillStyle=fg;g.fillRect(0,l.y,W,1);g.fillRect(0,l.y+3,W,.5)});
+const fx=X(-2348);if(fx>-80&&fx<W){g.fillStyle='#2f5d7c55';g.fillRect(fx-4,0,8,H)}
 P.forEach(p=>{const l=lanes[p.r],x=X(p.a),w=Math.max(3,X(p.b)-x),h=TALL[p.r][p.row]-6,py=l.y+HEAD+TALL[p.r].off[p.row];p.box=[x,py,w,h];
 if(x>W||x+w<0)return;
-g.globalAlpha=!sel||sel===p?1:.35;g.beginPath();g.roundRect(x+.5,py,w-1,h,Math.min(5,w/2));g.fillStyle=`hsl(${p.h} 62% 74%)`;g.fill();if(sel===p){g.strokeStyle=fg;g.lineWidth=2;g.stroke()}
-g.font=F(14);g.textAlign="left";const lx=Math.max(x,0)+6,room=Math.min(x+w,W)-lx-4,my=py+13;
-if(g.measureText(p.n).width<=room){g.fillStyle="#141a26";g.fillText(p.n,lx,my)}
+g.globalAlpha=!sel||sel===p?1:.35;const bh=p.bio?20:h,k=Math.min(7,w/3),mid=py+bh/2;g.beginPath();g.moveTo(x,mid);g.lineTo(x+k,py);g.lineTo(x+w-k,py);g.lineTo(x+w,mid);g.lineTo(x+w-k,py+bh);g.lineTo(x+k,py+bh);g.closePath();
+const tint=g.createLinearGradient(0,py,0,py+bh),hs=`hsl(${p.h} ${p.bio?60:48}%`;tint.addColorStop(0,hs+' 64%)');tint.addColorStop(.5,hs+' 76%)');tint.addColorStop(1,hs+' 62%)');g.fillStyle=tint;g.fill();g.strokeStyle=fg;g.lineWidth=sel===p?2.5:.8;g.stroke();
+if(p.bio&&x>-10){g.beginPath();g.arc(x+9,mid,10,0,7);g.fillStyle='#f6e7b4';g.fill();g.lineWidth=1.2;g.stroke();g.fillStyle=fg;g.textAlign='center';g.font=F(13);g.fillText(p.n[0],x+9,mid+1)}
+g.font=F(14);g.textAlign="left";const lx=Math.max(x,0)+(p.bio?(x>-10?23:6):9),room=Math.min(x+w,W)-lx-4,my=py+(p.bio?11:13);
+if(g.measureText(p.n).width<=room){g.fillStyle="#24180c";g.fillText(p.n,lx,my)}
 else{const next=Math.min(W,...P.filter(o=>o.r===p.r&&o.row===p.row&&o.a>p.a).map(o=>X(o.a))),out=next-(x+w)-8,t=out>24?fit(p.n,out):'';
-if(t){g.fillStyle=fg;g.fillText(t,x+w+4,my)}else{g.fillStyle="#141a26";g.fillText(fit(p.n,room),lx,my)}}
-if(p.m){g.font=F(12,400);g.fillStyle="#141a26";const end=[0,0],right=Math.min(x+w,W)-3;p.m.forEach(m=>{m.box=null;if(X(m.z)<0||X(m.y)>W)return;const mx=Math.max(X(m.y),x,0)+3,tw=g.measureText(m.n).width,k=mx>=end[0]?0:mx>=end[1]?1:-1;if(k<0||mx+tw>right)return;const ty=py+29+k*15;g.fillText(m.n,mx+1,ty);if(sel===m)g.fillRect(mx+1,ty+7,tw,1.5);end[k]=mx+tw+9;m.box=[mx,ty-8,tw+4,15]})}
+if(t){g.fillStyle=fg;g.fillText(t,x+w+4,my)}else{g.fillStyle="#24180c";g.fillText(fit(p.n,room),lx,my)}}
+if(p.m){g.font=F(12,400);g.fillStyle="#24180c";const end=[0,0],right=Math.min(x+w,W)-3;p.m.forEach(m=>{m.box=null;if(X(m.z)<0||X(m.y)>W)return;const mx=Math.max(X(m.y),x,0)+3,tw=g.measureText(m.n).width,k=mx>=end[0]?0:mx>=end[1]?1:-1;if(k<0||mx+tw>right)return;const ty=py+29+k*15;g.fillText(m.n,mx+1,ty);if(sel===m)g.fillRect(mx+1,ty+7,tw,1.5);end[k]=mx+tw+9;m.box=[mx,ty-8,tw+4,15]})}
 g.globalAlpha=1});
 lanes.forEach((l,i)=>{g.font="18px 'IM Fell English SC',Georgia,serif";g.textAlign="left";g.fillStyle=fg;const ty=l.y+HEAD/2+1;g.fillText(REG[i],8,ty);
 let edge=g.measureText(REG[i]).width+22;E.filter(e=>e.r===i).sort((a,b)=>a.y-b.y).forEach(e=>{const x=X(e.y);e.pt=null;if(x<edge||x>W-6)return;e.pt=[x,ty];
 g.fillStyle=sel===e?fg:acc;g.beginPath();g.moveTo(x,ty-5);g.lineTo(x+5,ty);g.lineTo(x,ty+5);g.lineTo(x-5,ty);g.fill();edge=x+12;
 g.font=F(12,400);const w=g.measureText(e.n).width,next=Math.min(W,...E.filter(o=>o.r===i&&o.y>e.y).map(o=>X(o.y)-6));if(x+w+10<next){g.fillStyle=mute;g.fillText(e.n,x+8,ty);edge=x+w+18}})});
 g.fillStyle=acc;g.fillRect(X(cur)-1,0,2,H);ag.fillStyle=acc;const bx=Math.min(W-36,Math.max(36,X(cur)));ag.beginPath();ag.roundRect(bx-34,4,68,22,11);ag.fill();ag.fillStyle=css("--bg");ag.fillText(yr(cur),bx,16);
+if(fx>-40&&fx<W+40){g.save();g.translate(fx,H/2);g.rotate(-Math.PI/2);g.font=F(16);g.textAlign='center';g.fillStyle='#173a52';g.fillText('The Flood, 2348 BC',0,0);g.restore()}
 if(!sel)show()}
 function chip(p,i){return `<button class="chip" data-i="${i}"><i style="background:hsl(${p.h} 58% 60%)"></i>${p.n}${(p.m||[]).filter(m=>m.y<=Math.round(cur)&&m.z>=Math.round(cur)).map(m=>` <span class="meta">· ${m.n}</span>`).join("")}</button>`}
 let last="";
 function show(){let h;
 if(sel){if(sel.of){h=`<h2>${sel.n}</h2><p class="meta">${yr(sel.y)} to ${sel.z>=2026?"today":yr(sel.z)} · ${sel.of.n}</p><p class="meta">Dates show their time in power or active years, and are approximate for early figures.</p><button data-close>See what else was happening</button>`}else{const isE="y" in sel;h=`<h2>${sel.n}</h2><p class="meta">${isE?yr(sel.y):yr(sel.a)+" to "+(sel.b>=2026?"today":yr(sel.b))} · ${REG[sel.r]}</p><p>${sel.d}</p>${sel.m?"<p>"+sel.m.map(m=>`<button class="chip" data-m="${M.indexOf(m)}">${m.n} <span class="meta">${yr(m.y)}</span></button>`).join(" · ")+"</p>":""}<button data-close>See what else was happening</button>`}}
-else{const t=Math.round(cur);h=`<h2>In ${yr(t)}</h2>`+REG.map((r,i)=>{const l=P.map((p,j)=>p.r===i&&p.a<=t&&p.b>=t?chip(p,j):"").join("");return `<div class="row"><b>${r}</b><div>${l||'<span class="meta">Not charted</span>'}</div></div>`}).join("")+`<p class="meta">Tap the chart to move the red line, and zoom in to fit more names. Dates before about 600 BCE are approximate, and the chart shows selected states, not every people.</p>`}
+else{const t=Math.round(cur);h=`<h2>In ${yr(t)}</h2>`+REG.map((r,i)=>{const l=P.map((p,j)=>p.r===i&&p.a<=t&&p.b>=t?chip(p,j):"").join("");return `<div class="row"><b>${r}</b><div>${l||'<span class="meta">Not charted</span>'}</div></div>`}).join("")+`<p class="meta">Tap the chart to move the red line, and zoom in to fit more names. The family of Adam follows Genesis with Archbishop Ussher's dates, as Adams did. Archaeology and geology do not support those early dates, and Egypt and Sumer run straight through his date for the Flood.</p>`}
 if(h!==last){panel.innerHTML=last=h}}
 function zoom(f,px=W/2){const a=Y(px),s=Math.min(MAX-MIN,Math.max(40,(v1-v0)*f));v0=a-px/W*s;v1=v0+s;clamp();draw()}
 function pick(o){sel=o;if(o){const a="y" in o?o.y:o.a,b="y" in o?(o.z||o.y):o.b,s=o.of?120:Math.max((b-a)*1.6,"y" in o?300:200);v0=(a+b)/2-s/2;v1=v0+s;clamp();cur=(a+b)/2}show();draw();if(o){const r=TALL.slice(0,o.r).reduce((n,t)=>n+HEAD+t.sum+8,0);scrollTo({top:c.getBoundingClientRect().top+scrollY+r-40,behavior:'smooth'})}}

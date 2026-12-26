@@ -4,7 +4,7 @@
   "description": "Files straight from phone to phone, on any network.",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "minimal-ui",
   "background_color": "#FF8B2B",
   "theme_color": "#FF8B2B",
   "icons": [

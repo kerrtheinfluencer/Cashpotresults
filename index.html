@@ -8,7 +8,6 @@
 <meta property="og:title" content="Wormhole">
 <meta property="og:description" content="Files straight from one phone to another. Open this link to connect.">
 <meta name="theme-color" content="#FF8B2B">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Wormhole">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png">
@@ -76,6 +75,7 @@ body.drop .sheet{outline:4px dashed var(--edge);outline-offset:-10px}
 /* The pop-up window with files flying through */
 #win{width:min(440px,100vw - 28px);max-height:calc(100dvh - 28px);padding:0;border:0;border-radius:22px;overflow:hidden auto;background:var(--night);color:#fff}
 #win::backdrop{background:rgb(20 22 58/.72)}
+#floater{position:fixed;left:0;bottom:0;width:4px;height:3px;opacity:.01;pointer-events:none}
 @media (prefers-color-scheme:dark){#win{background:#242856} #win::backdrop{background:rgb(8 9 28/.78)} .told .bar{background:#3C4180}}
 #flight{display:block;width:100%;height:min(400px,50dvh);background:var(--here)}
 .told{display:grid;gap:10px;padding:18px 20px 16px;text-align:center}
@@ -175,9 +175,11 @@ dialog:not([open]){display:none} dialog[open]{position:fixed;inset:0;margin:auto
     <span class="bar" id="wBar" role="progressbar" aria-label="Files moved" aria-valuemin="0" aria-valuemax="100"><i></i></span>
     <p id="wSub"></p>
     <button class="btn main" id="wMain"></button>
+    <button class="btn main" id="wFloat" hidden>Float over other apps</button>
     <button class="quiet" id="wHide">Hide this window</button>
   </div>
 </dialog>
+<video id="floater" muted playsinline disableremoteplayback aria-hidden="true" tabindex="-1"></video>
 
 <input type="file" id="inMedia" accept="image/*,video/*" multiple hidden>
 <input type="file" id="inFiles" multiple hidden>
@@ -394,7 +396,7 @@ const S = {
   peerSid: '', lastGuest: '', bye: false,
 };
 const link = { room: null, pc: null, c: null, d: null, n: '', guest: '', up: false, was: false, fails: 0, loop: 0,
-               offer: null, offerAt: 0, answered: false, queue: [], early: [], lanes: [], net: '', theirNet: '', via: '', startedAt: 0, slow: false, heard: 0 };
+               offer: null, offerAt: 0, answered: false, queue: [], early: [], lanes: [], far: false, net: '', theirNet: '', via: '', startedAt: 0, slow: false, heard: 0 };
 
 let iceList = null;
 async function iceServers() {
@@ -447,10 +449,10 @@ function newPc(servers) {
   dropPc();
   const pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' });
   const c = pc.createDataChannel('talk', { negotiated: true, id: 0 });
-  const d = pc.createDataChannel('files', { negotiated: true, id: 1 });
+  const d = pc.createDataChannel('files', { negotiated: true, id: 1, ordered: false });
   c.binaryType = d.binaryType = 'arraybuffer';
   d.bufferedAmountLowThreshold = LOW;
-  Object.assign(link, { pc, c, d, queue: [], early: [], offer: null, answered: false, net: '', theirNet: '', via: '', startedAt: Date.now(), slow: false });
+  Object.assign(link, { pc, c, d, queue: [], early: [], far: false, offer: null, answered: false, net: '', theirNet: '', via: '', startedAt: Date.now(), slow: false });
   const mine = () => link.pc === pc;
   let opened = 0;
   c.onopen = d.onopen = () => { if (++opened === 2 && mine()) linkUp(); };
@@ -569,7 +571,7 @@ function linkUp() {
   paceStart();
   say({ t: 'hi', sid: SID });
   keepAwake();
-  setTimeout(findPath, 1200);
+  setTimeout(findPath, 700);
   if (S.role === 'host') for (let i = 1; i <= LANES; i++) openLane(i);
   render();
 }
@@ -579,7 +581,7 @@ async function openLane(i, offer) {
   const main = link.pc, servers = await iceServers();
   if (link.pc !== main || !main) return;
   const pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' });
-  const d = pc.createDataChannel('files', { negotiated: true, id: 1 }), lane = { i, pc, d, early: [] };
+  const d = pc.createDataChannel('files', { negotiated: true, id: 1, ordered: false }), lane = { i, pc, d, early: [] };
   d.binaryType = 'arraybuffer';
   d.bufferedAmountLowThreshold = LOW;
   link.lanes.push(lane);
@@ -682,6 +684,10 @@ async function findPath() {
   if (!pair) return;
   const ends = [stats.get(pair.localCandidateId), stats.get(pair.remoteCandidateId)];
   link.via = ends.some(e => e && e.candidateType === 'relay') ? 'relay' : 'direct';
+  link.gap = Math.max(1, Math.round((pair.currentRoundTripTime || 0) * 1000));
+  // far apart: add lanes, so one slow or lossy stretch doesn't hold everything up
+  const near = ends.every(e => e && e.candidateType === 'host') || pair.currentRoundTripTime < .012;
+  if (S.role === 'host' && link.via === 'direct' && !near && !link.far) { link.far = true; for (let i = LANES + 1; i <= FAR_LANES; i++) openLane(i); }
   render();
 }
 
@@ -700,9 +706,9 @@ async function keepAwake() {
 const HEAD = 12;                 // each packet: 4 bytes which stream, 8 bytes position
 const PACKET = 64 * 1024 - HEAD;
 const BLOCK = 16 * PACKET;       // read this much from the phone at a time (about 1 MB)
-const HIGH = 384 * 1024, LOW = 96 * 1024;   // how much to leave queued on each lane
+const HIGH = 384 * 1024, LOW = 64 * 1024;   // the most, and the least, to leave queued on each lane
 const AHEAD = 24e6;              // never run further than this past what the other phone has stored
-const LANES = 3;                 // extra connections beside the first. One alone crawls over long distances.
+const LANES = 3, FAR_LANES = 11;  // extra connections beside the first. One alone crawls over long distances.
 const ASK_AHEAD = 3;             // ask for the next files before this one is done, so distance doesn't cause gaps
 
 /* Pace. Keep only as much in the air as the connection can carry. If too much goes
@@ -738,7 +744,7 @@ function offer(list) {
   list.forEach(f => { if (f.pic) say({ t: 'pic', id: f.id, pic: f.pic }); });   // tiny previews go ahead of the files
 }
 let sleepers = [];
-function nudge() { const s = sleepers; sleepers = []; s.forEach(r => r()); }
+function nudge() { if (float.on()) float.poke(); const s = sleepers; sleepers = []; s.forEach(r => r()); }
 const wait = () => new Promise(r => { sleepers.push(r); setTimeout(r, 250); });
 
 function addFiles(list) {
@@ -832,7 +838,11 @@ function onTalk(m) {
 async function pump() {
   const { pc, d } = link;
   const here = () => link.pc === pc && d.readyState === 'open';
-  const road = () => [d, ...link.lanes.map(l => l.d)].filter(x => x.readyState === 'open' && x.bufferedAmount < HIGH).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0];
+  const road = () => {
+    const open = [d, ...link.lanes.map(l => l.d)].filter(x => x.readyState === 'open');
+    const depth = Math.min(HIGH, Math.max(LOW, pace.speed * 70 / open.length));
+    return open.filter(x => x.bufferedAmount < depth).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0];
+  };
   while (here() && S.wants.length) {
     const { id, from, s } = S.wants.shift(), f = S.out.get(id);
     if (!f || ['stopped', 'refused', 'unreadable'].includes(f.state)) { say({ t: 'off', ids: [id] }); continue; }
@@ -922,6 +932,7 @@ function onBytes(buf) {
   const f = rx.f, at = v.getFloat64(4), n = buf.byteLength - HEAD;
   if (at < f.got || at + n > f.size || rx.later.has(at)) return;
   rx.count += n;
+  if (float.on()) float.poke();
   rx.later.set(at, buf);
   // the lanes run at different speeds, so put the pieces back in order before storing them
   for (let next; (next = rx.later.get(f.got));) {
@@ -1206,7 +1217,7 @@ function render() {
   show('path', link.up && !!link.via);
   $('path').textContent = link.via === 'relay'
     ? 'These networks block direct connections, so the encrypted bytes are passing through a relay. It keeps no copy.'
-    : 'Open directly, phone to phone. Keep both pages open.';
+    : `Open directly, phone to phone${link.gap ? ` (${link.gap} ms apart, ${link.lanes.filter(l => l.d.readyState === 'open').length + 1} lanes)` : ''}. Keep both pages open.`;
   const app = [...inn, ...out].some(f => APP_FILE.test(f.name));
   show('appNote', app);
   if (app) $('appNote').textContent = IOS ? 'That is an Android app. An iPhone can hold the file but cannot install it.'
@@ -1217,14 +1228,15 @@ function render() {
   // the picture at the top
   const offered = out.some(f => f.state === 'offered'), dir = p ? p.dir : asked.length || ready.length || (S.role === 'guest' && !out.length) ? 'inn' : 'out';
   const face = moving() || asked[0] || ready[0] || out.find(f => f.state === 'offered') || out[0] || inn[0];
-  if (!S.secret) scene.set({ open: 1, at: .52, dir: 'out' });
+  if (win.isOpen()) { /* hidden behind the pop-up, so don't draw it */ }
+  else if (!S.secret) scene.set({ open: 1, at: .52, dir: 'out' });
   else if (!link.up) scene.set({ open: link.pc ? .4 : 0, pulse: !S.busy, at: going ? going.part : face ? 0 : null, dir: going ? going.dir : dir, face });
   else scene.set({ open: 1, at: p ? p.part : asked.length || offered ? 0 : face ? 1 : null, dir, face });
   win.update(going, v);
 }
 let renderQueued = false;
-const tick = () => { if (!renderQueued) { renderQueued = true; setTimeout(() => { renderQueued = false; render(); }, 120); } };
-setInterval(() => { if (S.secret && (progress() || !link.up)) tick(); }, 400);
+const tick = () => { if (!renderQueued) { renderQueued = true; setTimeout(() => { renderQueued = false; render(); }, 200); } };
+setInterval(() => { if (S.secret && (progress() || !link.up || float.on())) tick(); }, 400);
 
 const rows = new Map();
 function dropRow(id) { const r = rows.get(id); if (r) { r.li.remove(); rows.delete(id); } }
@@ -1334,7 +1346,7 @@ const flight = (() => {
   }
   const disc = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
   function draw() {
-    const dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+    const dpr = Math.min(now.cards && !now.fill ? 1.5 : 2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1378,8 +1390,8 @@ const flight = (() => {
   }
   function frame(ms) {
     raf = requestAnimationFrame(frame);
-    if (ms - last < 20) return;
-    const dt = Math.min(.05, (ms - last) / 1000); last = ms; t += dt;
+    if (ms - last < (now.cards && !now.fill ? 40 : 20)) return;   // 24 frames a second while files are moving
+    const dt = Math.min(.08, (ms - last) / 1000); last = ms; t += dt;
     const ease = k => Math.min(1, dt * k);
     wide += (now.wide * (now.pace ? 1 : 1 + .1 * Math.sin(t * 2.4)) - wide) * ease(3.2);
     pace += (now.pace - pace) * ease(2.5);
@@ -1405,15 +1417,141 @@ const flight = (() => {
   };
 })();
 
+/* The floating window, like YouTube's: it stays on screen over your other apps.
+   While it floats, the phone counts this page as still open, so the files keep moving.
+   It is a small video drawn live, with your own photos in it. */
+const float = (() => {
+  const v = $('floater'), W = 480, H = 360, TOP = 226, FPS = 14;
+  const HERE = '#FF8B2B', THERE = '#2233B8', NIGHT = '#14163A', Q = 1.26, RINGS = 16, FROM = -2.4, TO = 12, RATE = 2.4;
+  const homeIcon = navigator.standalone === true;   // opened from an iPhone's Home Screen, where floating is switched off
+  const can = !homeIcon && !!HTMLCanvasElement.prototype.captureStream && (document.pictureInPictureEnabled === true || typeof v.webkitSetPresentationMode === 'function');
+  let g = null, on = false, clock = null, last = 0, t = 0, fly = 0, fill = 0, now = null, rings = {};
+  const pics = new Map();
+  const api = { can, trouble: '', why: homeIcon ? ' To float it over other apps, open Wormhole in Safari instead of from the Home Screen.' : '', on: () => on, wake, toggle, show, poke, rest: () => { if (clock) tickEvery(0); } };
+
+  const disc = (c, x, y, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill(); };
+  const mid = (z, wide) => [W / 2 + W * .07 * wide * (1 - 1 / z), TOP / 2 - TOP * .05 * wide * (1 - 1 / z)];
+  const reach = wide => Math.hypot(W, TOP) / 2 * 1.3 * wide;
+  function tunnel(c, part, wide) {
+    const R = reach(wide);
+    c.fillStyle = HERE; c.fillRect(0, 0, W, TOP);
+    for (let i = 0; i <= RINGS; i++) {
+      const u = i + part - 1, z = Q ** u, d = Math.min(1, Math.max(0, u / (RINGS * .62))), share = .17 + .83 * d * d * (3 - 2 * d), z2 = Q ** (u + share);
+      disc(c, ...mid(z, wide), R / z, THERE);
+      if (share < .97) disc(c, ...mid(z2, wide), R / z2, HERE);
+    }
+  }
+  function ringsAt(part) {   // the full-size tunnel repeats, so draw each step once and reuse it
+    const n = Math.floor(part * FPS);
+    if (!rings[n]) { const c = document.createElement('canvas'); c.width = W; c.height = TOP; tunnel(c.getContext('2d', { willReadFrequently: true }), n / FPS, 1); rings[n] = c; }
+    return rings[n];
+  }
+  function words(textLine, y, most, room, color) {
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `800 ${most}px Jost, sans-serif`;
+    const w = g.measureText(textLine).width;
+    if (w > room) g.font = `800 ${Math.floor(most * room / w)}px Jost, sans-serif`;
+    g.fillText(textLine, W / 2, y);
+  }
+  function draw() {
+    const s = now || { big: 'Wormhole', look: { wide: .3, pace: 0, fill: 0, dir: 1, faces: [] } }, k = s.look, time = performance.now(), dt = Math.min(1, (time - last) / 1000);
+    last = time; t += dt; fly += dt * (k.fill ? 1 : k.pace); fill = k.fill ? Math.min(1, fill + dt * 1.3) : 0;
+    const part = ((k.dir * fly) % 1 + 1) % 1;
+    if (k.wide >= 1) g.drawImage(ringsAt(part), 0, 0); else tunnel(g, ((t * .33) % 1), k.wide * (1 + .1 * Math.sin(t * 2.2)));
+    if (k.cards && k.faces.length) {
+      const R = reach(1), born = Math.floor(fly * RATE), list = [];
+      for (let n = born; n > born - 11 && n >= 0; n--) { const age = fly - n / RATE, u = k.dir > 0 ? FROM + age * 3.7 : TO - 5 - age * 3.7; if (u > FROM && u < TO) list.push([u, n]); }
+      list.sort((a, b) => b[0] - a[0]);
+      g.save(); g.beginPath(); g.rect(0, 0, W, TOP); g.clip();
+      for (const [u, n] of list) {
+        const f = k.faces[n % k.faces.length], z = Q ** u, [x, y] = mid(z, 1), a = n * 2.4 + u * .17, w = R * .44 / z, h = w * .7, p = w * .07;
+        if (w < 5) continue;
+        g.save(); g.translate(x + Math.cos(a) * R * .5 / z, y + Math.sin(a) * R * .5 / z); g.rotate([-.18, .14, -.08, .2][n % 4]);
+        g.fillStyle = NIGHT; g.fillRect(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4); g.fillStyle = '#fff'; g.fillRect(-w / 2, -h / 2, w, h);
+        const pic = picture(f);
+        if (pic) g.drawImage(pic, 0, 15, 96, 66, -w / 2 + p, -h / 2 + p, w - 2 * p, h - 2 * p);
+        else if (w > 18) { g.fillStyle = NIGHT; g.font = `800 ${h * .42}px Jost, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kindOf(f), 0, h * .03); }
+        g.restore();
+      }
+      g.restore();
+    }
+    if (fill) {
+      const e = 1 - (1 - fill) ** 3, m = 44, q = Math.min(1, Math.max(0, (fill - .5) / .5));
+      g.save(); g.beginPath(); g.rect(0, 0, W, TOP); g.clip();
+      disc(g, W / 2, TOP / 2, Math.hypot(W, TOP) / 2 * 1.04 * e, k.dir > 0 ? THERE : HERE);
+      if (q) { g.strokeStyle = k.dir > 0 ? '#fff' : NIGHT; g.lineWidth = 17; g.lineCap = g.lineJoin = 'round'; const A = [W / 2 - m, TOP / 2 + 2], B = [W / 2 - m * .28, TOP / 2 + m * .72], C = [W / 2 + m * 1.05, TOP / 2 - m * .72], a = Math.min(1, q / .4), b = Math.max(0, (q - .4) / .6); g.beginPath(); g.moveTo(...A); g.lineTo(A[0] + (B[0] - A[0]) * a, A[1] + (B[1] - A[1]) * a); if (b) g.lineTo(B[0] + (C[0] - B[0]) * b, B[1] + (C[1] - B[1]) * b); g.stroke(); }
+      g.restore();
+    }
+    g.fillStyle = NIGHT; g.fillRect(0, TOP, W, H - TOP);
+    const small = s.tiny || '', bar = s.part !== undefined && !small;
+    words(s.big, TOP + (small ? 47 : bar ? 54 : 68), /%$/.test(s.big) && s.big.length < 5 ? 98 : 56, W - 44, '#fff');
+    if (small) words(small, TOP + 97, 26, W - 44, '#FFB673');
+    if (bar) { g.fillStyle = '#343A86'; g.fillRect(28, H - 27, W - 56, 13); g.fillStyle = HERE; g.fillRect(28, H - 27, Math.max(4, (W - 56) * s.part), 13); }
+  }
+  function picture(f) {
+    if (!f.pic) return null;
+    let i = pics.get(f.id);
+    if (!i) { i = new Image(); i.src = f.pic; pics.set(f.id, i); }
+    return i.complete && i.naturalWidth ? i : null;
+  }
+
+  // A worker keeps time, because phones slow down a page's own timers once you leave it.
+  function tickEvery(ms) {
+    if (!clock) { clock = new Worker(URL.createObjectURL(new Blob(['let i;onmessage=e=>{clearInterval(i);if(e.data)i=setInterval(()=>postMessage(0),e.data)}'], { type: 'text/javascript' }))); clock.onmessage = () => poke(); }
+    clock.postMessage(ms);
+  }
+  function poke() { if (g && performance.now() - last > 1000 / FPS - 8) draw(); }
+
+  // Phones only float a video that is already playing, so start it as soon as the pop-up opens.
+  function wake() {
+    if (!can) return;
+    if (!g) {
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      g = cv.getContext('2d', { willReadFrequently: true });   // drawn by the processor: phones forbid graphics-chip work once you leave
+      draw();
+      v.srcObject = cv.captureStream();
+    }
+    v.play().catch(() => {});
+    if (!on) tickEvery(250);
+  }
+  async function toggle() {
+    if (on) return document.pictureInPictureElement ? document.exitPictureInPicture() : v.webkitSetPresentationMode && v.webkitSetPresentationMode('inline');
+    api.trouble = '';
+    wake(); draw();
+    try {
+      if (v.readyState < 1) await Promise.race([new Promise(r => v.addEventListener('loadedmetadata', r, { once: true })), sleep(800)]);
+      if (v.requestPictureInPicture) await v.requestPictureInPicture(); else v.webkitSetPresentationMode('picture-in-picture');
+    } catch (err) {
+      console.warn(err);
+      api.trouble = `This phone wouldn't float the window (${err.name}). Keep this page open instead, or tap to try again.`;
+      render();
+    }
+  }
+  function floating(yes) {
+    if (on === yes) return;
+    on = yes;
+    tickEvery(on ? 1000 / FPS : win.isOpen() ? 250 : 0);
+    render();
+  }
+  v.addEventListener('enterpictureinpicture', () => floating(true));
+  v.addEventListener('leavepictureinpicture', () => floating(false));
+  v.addEventListener('webkitpresentationmodechanged', () => floating(v.webkitPresentationMode === 'picture-in-picture'));
+  v.addEventListener('pause', () => { if (on) setTimeout(() => v.play().catch(() => {}), 200); });
+
+  function show(s) { now = s && { ...s, tiny: s.main && /^Save/.test(s.main) ? 'Open Wormhole to save' : '' }; }
+  return api;
+})();
+
 const win = (() => {
   const box = $('win');
   let act = null;
   const isOpen = () => box.open;
-  function open() { if (!box.open) { if (box.showModal) box.showModal(); else box.setAttribute('open', ''); } render(); }
+  function open() { float.wake(); if (!box.open) { if (box.showModal) box.showModal(); else box.setAttribute('open', ''); } render(); }
   function close() { if (box.open) { if (box.close) box.close(); else box.removeAttribute('open'); } flight.stop(); }
   $('wHide').onclick = close;
   $('wMain').onclick = () => { if (act) act(); };
-  box.addEventListener('close', () => flight.stop());
+  box.addEventListener('close', () => { flight.stop(); if (!float.on()) float.rest(); });
 
   // What the window says right now. Null means it has nothing to say.
   function story(going, v) {
@@ -1440,16 +1578,20 @@ const win = (() => {
     if (link.up) return { look: { ...idle, wide: .55 }, big: "They're here", sub: 'Waiting for them to tap Receive. Keep this window open.', hide: 'Hide this window' };
     if (link.fails || link.slow) return { look: { ...idle, wide: .1 }, big: "The wormhole won't open yet", sub: tipText(), hide: 'Hide this window' };
     if (link.pc) return { look: { ...idle, wide: .3 }, big: 'Opening the wormhole', sub: 'They tapped your link.', hide: 'Hide this window' };
-    return { look: idle, big: 'Waiting for them', sub: 'Your files go as soon as they open the link and tap Receive. Keep this window open.', hide: 'Back to the link' };
+    return { look: idle, big: 'Waiting for them', sub: float.can ? 'Your files go as soon as they tap Receive. Float this window and you can use other apps meanwhile.' : 'Your files go as soon as they open the link and tap Receive. Keep this window open.' + float.why, hide: 'Back to the link' };
   }
   // up to a dozen faces, starting with the file on its way now
   function near(group) { const m = moving(), i = Math.max(0, group.indexOf(m)); return [...group.slice(i), ...group.slice(0, i)].slice(0, 12); }
 
+  $('wFloat').onclick = () => float.toggle();
+
   return {
     open, close, isOpen,
     update(going, v) {
-      if (!box.open) return;
+      if (!box.open && !float.on()) return;
       const s = story(going, v);
+      float.show(s);
+      if (!box.open) return;
       if (!s) return close();
       $('wBig').textContent = s.big; $('wBig').className = /^\d+%$/.test(s.big) ? '' : 'words';
       $('wSub').textContent = s.sub;
@@ -1457,7 +1599,11 @@ const win = (() => {
       $('wBar').hidden = s.part === undefined; $('wBar').firstChild.style.width = (s.part || 0) * 100 + '%'; $('wBar').setAttribute('aria-valuenow', pc);
       $('wMain').hidden = !s.main; $('wMain').textContent = s.main || ''; act = s.act || null;
       $('wHide').hidden = !s.hide; $('wHide').textContent = s.hide || '';
-      flight.set(s.look);
+      const busy = !s.main && float.can;   // nothing to do here but wait, so offer to let them go
+      $('wFloat').hidden = !busy; $('wFloat').textContent = float.on() ? 'Stop floating' : 'Float over other apps';
+      if (busy && float.on()) $('wSub').textContent = 'You can use your other apps now. Leave the small window open, and don\'t lock the phone.';
+      else if (busy && float.trouble) $('wSub').textContent = float.trouble;
+      if (float.on() && !s.main) flight.stop(); else flight.set(s.look);
     },
   };
 })();

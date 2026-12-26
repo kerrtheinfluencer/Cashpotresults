@@ -1287,7 +1287,7 @@ const scene = (() => {
     put('edgeL', { d: `M0 0H${l}V${y - ry}A${rx} ${ry} 0 0 1 ${l} ${y + ry}V${H}H0Z` });
     put('edgeR', { d: `M${W} 0H${r}V${y - ry}A${rx} ${ry} 0 0 0 ${r} ${y + ry}V${H}H${W}Z` });
     const xl = dir === 'out' ? l - rest - w - 6 * k + go : l + rx + 2 * k - go, xr = dir === 'out' ? r - rx - w - 7 * k + go : r + rest + k - go;
-    for (const [id, x] of [['cardL', xl], ['cardR', xr]]) put(id, { transform: `translate(${x} ${y - CH * k / 2}) scale(${k})`, visibility: shown ? 'visible' : 'hidden' });
+    for (const [id, x] of [['cardL', xl], ['cardR', xr]]) put(id, { transform: `translate(${x} ${y - CH * k / 2}) scale(${k})`, display: shown ? 'inline' : 'none' });
     put('labelL', { y: H - 14 }); put('labelR', { y: H - 14 });
   }
   function frame(t) {

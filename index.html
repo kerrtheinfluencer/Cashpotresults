@@ -59,6 +59,15 @@ p{margin:0}
 #qr{background:#fff;padding:22px;border-radius:10px;border:2px solid var(--line);width:min(100%,300px);margin:0 auto}
 #qr svg{display:block;width:100%;height:auto}
 
+/* The super fast switch */
+.mode{display:grid;grid-template-columns:1fr auto;gap:3px 16px;align-items:center;width:100%;padding:13px 16px 14px;border:0;border-radius:10px;background:var(--soft);text-align:left}
+.mode strong{font:800 21px/1.1 Jost,sans-serif}
+.mode span{grid-column:1;font-size:15px;line-height:1.4;color:var(--quiet)}
+.mode i{grid-area:1/2/span 2;position:relative;width:58px;height:34px;border-radius:17px;background:var(--quiet);transition:background .15s}
+.mode i::after{content:"";position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:50%;background:var(--sheet);transition:transform .15s}
+.mode[aria-checked=true] i{background:var(--here)}
+.mode[aria-checked=true] i::after{transform:translateX(24px);background:var(--night)}
+
 /* File list */
 #files{list-style:none;margin:6px 0 0;padding:0}
 #files li{display:grid;grid-template-columns:48px 1fr auto;gap:2px 12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
@@ -161,6 +170,10 @@ dialog:not([open]){display:none} dialog[open]{position:fixed;inset:0;margin:auto
     <button class="btn" id="moreMedia">Add photos</button>
     <button class="btn" id="moreFiles">Add files</button>
   </div>
+
+  <button class="mode" id="mode" role="switch" aria-checked="true" aria-labelledby="modeName" aria-describedby="modeNote" hidden>
+    <strong id="modeName">Super fast</strong><span id="modeNote"></span><i></i>
+  </button>
 
   <ul id="files"></ul>
   <p class="note" id="path" hidden></p>
@@ -392,11 +405,11 @@ const S = {
   out: new Map(), inn: new Map(),       // files going out, files coming in
   run: null, wants: [], runs: new Map(),   // sending: the file on its way, the ones asked for next, and all still in the air
   line: [], stream: 0,                     // receiving: files asked for, the first is the one arriving
-  batch: 0, flight: null, tight: '',
+  batch: 0, flight: null, tight: '', early: 0,
   peerSid: '', lastGuest: '', bye: false,
 };
 const link = { room: null, pc: null, c: null, d: null, n: '', guest: '', up: false, was: false, fails: 0, loop: 0,
-               offer: null, offerAt: 0, answered: false, queue: [], early: [], lanes: [], far: false, net: '', theirNet: '', via: '', startedAt: 0, slow: false, heard: 0 };
+               offer: null, offerAt: 0, answered: false, queue: [], early: [], lanes: [], far: false, near: false, lan: false, path: null, net: '', theirNet: '', via: '', startedAt: 0, slow: false, heard: 0, took: 0, asked: 0 };
 
 let iceList = null;
 async function iceServers() {
@@ -452,7 +465,7 @@ function newPc(servers) {
   const d = pc.createDataChannel('files', { negotiated: true, id: 1, ordered: false });
   c.binaryType = d.binaryType = 'arraybuffer';
   d.bufferedAmountLowThreshold = LOW;
-  Object.assign(link, { pc, c, d, queue: [], early: [], far: false, offer: null, answered: false, net: '', theirNet: '', via: '', startedAt: Date.now(), slow: false });
+  Object.assign(link, { pc, c, d, queue: [], early: [], far: false, offer: null, answered: false, net: '', theirNet: '', via: '', path: null, startedAt: Date.now(), slow: false, took: 0 });
   const mine = () => link.pc === pc;
   let opened = 0;
   c.onopen = d.onopen = () => { if (++opened === 2 && mine()) linkUp(); };
@@ -469,7 +482,7 @@ function newPc(servers) {
 
 function dropPc() {
   const pc = link.pc;
-  link.pc = null; link.up = false; S.run = null; S.wants = []; S.runs.clear();
+  link.pc = null; link.up = false; S.run = null; S.wants = []; S.runs.clear(); S.early = 0;
   link.lanes.splice(0).forEach(l => l.pc.close());
   nudge();
   if (pc) { try { pc.close(); } catch {} }
@@ -569,12 +582,24 @@ function linkUp() {
   Object.assign(link, { up: true, was: true, fails: 0, slow: false, heard: Date.now() });
   link.loop++;
   paceStart();
-  say({ t: 'hi', sid: SID });
+  say({ t: 'hi', v: 2, sid: SID });
   keepAwake();
-  setTimeout(findPath, 700);
-  if (S.role === 'host') for (let i = 1; i <= LANES; i++) openLane(i);
+  link.path = findPath().catch(() => {});
+  for (const ms of [700, 3500]) setTimeout(findPath, ms);
+  link.asked = 0;
+  if (S.role === 'host') while (link.asked < LANES) openLane(++link.asked);
   render();
 }
+
+// A fast line to somewhere far away can fill many more lanes, so add them once it shows it can.
+let moved = 0;
+setInterval(() => {
+  const now = pace.acked + link.took, rate = now - moved;   // bytes in the last second
+  moved = now;
+  if (S.role !== 'host' || !link.up || !link.far) return;
+  const most = rate > 4e6 && link.gap > 90 ? MOST_LANES : rate > 2.6e6 ? FAST_LANES : 0;
+  while (link.asked < most) openLane(++link.asked);
+}, 1000);
 
 // Extra lanes for the files, set up through the first connection. Losing one is fine.
 async function openLane(i, offer) {
@@ -670,7 +695,7 @@ addEventListener('online', networkChanged);
 if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', networkChanged);
 addEventListener('pagehide', e => { if (!e.persisted) say({ t: 'bye' }); });
 addEventListener('beforeunload', e => {
-  const moving = link.up && (S.run || S.line.length);
+  const moving = link.up && ((S.run && !S.run.early) || S.line.some(rx => rx.f.state === 'receiving'));
   const unsaved = [...S.inn.values()].some(f => f.state === 'ready');
   if (moving || unsaved) e.preventDefault();
 });
@@ -687,8 +712,15 @@ async function findPath() {
   link.gap = Math.max(1, Math.round((pair.currentRoundTripTime || 0) * 1000));
   // far apart: add lanes, so one slow or lossy stretch doesn't hold everything up
   const near = ends.every(e => e && e.candidateType === 'host') || pair.currentRoundTripTime < .012;
-  if (S.role === 'host' && link.via === 'direct' && !near && !link.far) { link.far = true; for (let i = LANES + 1; i <= FAR_LANES; i++) openLane(i); }
+  link.lan = ends.every(e => e && e.candidateType === 'host');
+  if (near !== link.near) { link.near = near; repack(); }
+  if (S.role === 'host' && link.via === 'direct' && !near && !link.far) { link.far = true; while (link.asked < FAR_LANES) openLane(++link.asked); }
   render();
+}
+
+async function pathKnown(pc) {
+  while (link.pc === pc && !link.up) await sleep(20);
+  await link.path;
 }
 
 let lock = null;
@@ -705,11 +737,14 @@ async function keepAwake() {
    ===================================================================== */
 const HEAD = 12;                 // each packet: 4 bytes which stream, 8 bytes position
 const PACKET = 64 * 1024 - HEAD;
+const SMALL = PACKET / 4;        // smaller pieces until the line proves fast: they get going sooner
 const BLOCK = 16 * PACKET;       // read this much from the phone at a time (about 1 MB)
 const HIGH = 384 * 1024, LOW = 64 * 1024;   // the most, and the least, to leave queued on each lane
 const AHEAD = 24e6;              // never run further than this past what the other phone has stored
-const LANES = 3, FAR_LANES = 11;  // extra connections beside the first. One alone crawls over long distances.
-const ASK_AHEAD = 3;             // ask for the next files before this one is done, so distance doesn't cause gaps
+const LANES = 3, FAR_LANES = 11, FAST_LANES = 23, MOST_LANES = 35;  // extra connections beside the first. One alone crawls over long distances.
+const ASK_AHEAD = 3, ASK_BYTES = 5e6;   // ask for the next files before this one is done, so distance doesn't cause gaps
+const EARLY = 12e6;              // start loading this much while they decide whether to tap Receive
+const PACKED = 0x80000000;       // marks a piece that was squeezed
 
 /* Pace. Keep only as much in the air as the connection can carry. If too much goes
    at once, a router somewhere drops the lot and the browser takes ages to recover. */
@@ -718,7 +753,7 @@ function paceStart() { Object.assign(pace, { sent: 0, acked: 0, room: 256 * 1024
 function paceSent(n) {
   pace.sent += n;
   const m = pace.marks;
-  if (!m.length || pace.sent - m[m.length - 1][0] >= PACKET) m.push([pace.sent, performance.now()]);
+  if (!m.length || pace.sent - m[m.length - 1][0] >= SMALL) m.push([pace.sent, performance.now()]);
 }
 function paceHeard(total) {
   if (total <= pace.acked) return;
@@ -740,26 +775,33 @@ function paceHeard(total) {
 }
 
 function offer(list) {
-  for (let i = 0; i < list.length; i += 200) say({ t: 'offer', files: list.slice(i, i + 200).map(f => ({ id: f.id, name: f.name, size: f.size, type: f.type })) });
+  for (let i = 0; i < list.length; i += 200) say({ t: 'offer', files: list.slice(i, i + 200).map(f => ({ id: f.id, name: f.name, size: f.size, type: f.type, soon: f.soon || undefined, lite: f.lite || undefined })) });
   list.forEach(f => { if (f.pic) say({ t: 'pic', id: f.id, pic: f.pic }); });   // tiny previews go ahead of the files
 }
 let sleepers = [];
 function nudge() { if (float.on()) float.poke(); const s = sleepers; sleepers = []; s.forEach(r => r()); }
 const wait = () => new Promise(r => { sleepers.push(r); setTimeout(r, 250); });
 
+function freeName(want, own) {   // two files with the same name would overwrite each other
+  const used = new Set();
+  for (const f of S.out.values()) if (f !== own) { used.add(f.name); used.add(f.first); }
+  let name = want, n = 2;
+  while (used.has(name)) name = want.replace(/(\.[^.]*)?$/, ` (${n++})$1`).trim();
+  return name;
+}
+
 function addFiles(list) {
   list = [...list];
   if (!list.length) return;
-  const names = new Set([...S.out.values()].map(f => f.name));
   const added = list.map(file => {
-    let name = file.name || 'file', n = 2;
-    while (names.has(name)) name = (file.name || 'file').replace(/(\.[^.]*)?$/, ` (${n++})$1`).trim();
-    names.add(name);
-    const f = { id: rid(6), dir: 'out', name, size: file.size, type: file.type, file, state: 'offered', done: 0 };
+    const name = freeName(file.name || 'file');
+    const f = { id: rid(6), dir: 'out', name, first: name, size: file.size, type: file.type, file, orig: file, state: 'offered', done: 0 };
     S.out.set(f.id, f);
+    f.small = canShrink(file); pack(f);
     return f;
   });
   added.forEach(thumb);
+  shrinkNext();
   if (link.up) offer(added);
   if (!S.secret) {
     const secret = rid(16);
@@ -776,36 +818,52 @@ function onTalk(m) {
     case 'bye': S.bye = true; return linkDown();
     case 'hi':
       if (S.peerSid && S.peerSid !== m.sid) {   // their page was reloaded
-        for (const f of S.inn.values()) if (['offered', 'queued', 'receiving'].includes(f.state)) f.state = 'gone';
-        for (const f of S.out.values()) if (['queued', 'sending'].includes(f.state) || (f.state === 'sent' && !f.kept)) { f.state = 'offered'; f.done = 0; f.batch = 0; }
+        for (const f of S.inn.values()) if (['offered', 'queued', 'receiving'].includes(f.state) && !f.whole) f.state = 'gone';
+        for (const f of S.out.values()) if (['queued', 'sending'].includes(f.state) || (f.state === 'sent' && !f.kept)) { f.state = 'offered'; f.done = 0; f.batch = 0; f.locked = f.there = false; }
         S.line.splice(0).forEach(rx => rx.sink && rx.sink.stop());
       }
       if (S.role === 'host' && S.lastGuest && S.lastGuest !== link.guest) {   // a different phone: offer it everything
-        for (const f of S.out.values()) if (f.state !== 'stopped') Object.assign(f, { state: 'offered', done: 0, batch: 0, kept: false });
+        for (const f of S.out.values()) if (f.state !== 'stopped') Object.assign(f, { state: 'offered', done: 0, batch: 0, kept: false, locked: false, there: false });
         S.flight = null;
       }
       S.lastGuest = link.guest;
       S.peerSid = m.sid;
-      { const mine = [...S.out.values()].filter(f => ['offered', 'queued', 'sending'].includes(f.state)); if (mine.length) offer(mine); }
-      askNext();
+      S.old = !(m.v >= 2);
+      { const pc = link.pc; pathKnown(pc).then(() => {   // so we know if they're on the same Wi-Fi
+        if (link.pc !== pc) return;
+        const mine = [...S.out.values()].filter(f => ['offered', 'queued', 'sending'].includes(f.state));
+        mine.forEach(pack);
+        if (mine.length) offer(mine);
+        shrinkNext(); askNext(); render();
+      }); }
       break;
 
     // --- we are receiving ---
     case 'offer':
       for (const x of m.files) {
         const have = S.inn.get(x.id);
-        if (have) {   // offered again after a dropped link: remind them where we were
-          if (['ready', 'saved'].includes(have.state)) say({ t: 'got', id: x.id });
+        if (!Number.isSafeInteger(x.size) || x.size < 0) continue;
+        const name = String(x.name).replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '_').slice(-160) || 'file';
+        const about = { name, size: x.size, type: String(x.type || ''), soon: x.soon === true, lite: x.lite === true };
+        if (have) {   // offered again: it changed size, or the link dropped and they need reminding where we were
+          if (['offered', 'queued', 'receiving'].includes(have.state) && Object.keys(about).some(k => have[k] !== about[k])) {
+            const rx = S.line.find(r => r.f === have);
+            if (rx) { S.line = S.line.filter(r => r !== rx); clearTimeout(rx.timer); if (rx.sink) rx.sink.stop(); }
+            if (have.state === 'receiving') have.state = 'queued';
+            Object.assign(have, about, { got: 0, done: 0, whole: false, file: null });
+          }
+          if (['ready', 'saved'].includes(have.state)) { say({ t: 'yes', ids: [x.id], again: true }); say({ t: 'got', id: x.id }); }
+          else if (have.whole) say({ t: 'got', id: x.id });
           else if (['queued', 'receiving'].includes(have.state)) say({ t: 'yes', ids: [x.id], again: true });
           else if (have.state !== 'offered') say({ t: 'no', ids: [x.id] });
           continue;
         }
-        if (!Number.isSafeInteger(x.size) || x.size < 0) continue;
-        const name = String(x.name).replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '_').slice(-160) || 'file';
         checkRoom();
-        S.inn.set(x.id, { id: String(x.id), dir: 'inn', name, size: x.size, type: String(x.type || ''), state: 'offered', got: 0, done: 0 });
+        S.inn.set(x.id, { id: String(x.id), dir: 'inn', ...about, state: 'offered', got: 0, done: 0 });
       }
+      askNext();
       break;
+    case 'soon': if (f && f.dir === 'inn') f.ready = Number(m.part) || 0; break;
     case 'pic':
       if (f && f.dir === 'inn' && !f.pic && typeof m.pic === 'string' && m.pic.length < 30000 && /^data:image\/jpeg;base64,[\w+\/=]+$/.test(m.pic)) f.pic = m.pic;
       break;
@@ -815,7 +873,17 @@ function onTalk(m) {
     // --- we are sending ---
     case 'yes':
       if (!m.again || !S.batch) S.batch++;
-      m.ids.forEach(id => { const f = S.out.get(id); if (f && f.state === 'offered') { f.state = 'queued'; f.batch = S.batch; } });
+      m.ids.forEach(id => {
+        const f = S.out.get(id);
+        if (!f || f.state !== 'offered') return;
+        const run = [...S.runs.values()].find(r => r.id === id);
+        f.state = f.there ? 'sent' : run ? 'sending' : 'queued'; f.batch = S.batch;
+        if (f.there) f.done = f.size;
+        if (f.there || run) f.locked = true;
+        if (run) run.early = false;
+      });
+      S.wants.forEach(w => { w.early = false; });
+      S.early = 0; nudge();
       S.flight = { dir: 'out', batch: S.batch };
       win.open();
       break;
@@ -825,14 +893,19 @@ function onTalk(m) {
     case 'ack': { const r = S.runs.get(m.s); if (r) { S.out.get(r.id).done = m.at; paceHeard(r.base + m.n); nudge(); } return; }
     case 'kept': m.ids.forEach(id => { const f = S.out.get(id); if (f) f.kept = true; }); return;
     case 'got':
-      if (f) { f.done = f.size; f.state = 'sent'; }
-      for (const [s, r] of S.runs) if (r.id === m.id) { paceHeard(r.base + (f ? f.size : 0) - r.from); S.runs.delete(s); }
+      if (f && f.state === 'offered') f.there = true;   // it's waiting on their phone for them to tap Receive
+      else if (f) { f.done = f.size; f.state = 'sent'; }
+      for (const [s, r] of S.runs) if (r.id === m.id) { paceHeard(r.base + r.wire); S.runs.delete(s); }
       nudge();
       break;
     default: return;
   }
   render();
 }
+
+// Apps and documents often hold a lot of air. Squeeze it out on the way, piece by piece, losing nothing.
+const SQUEEZE = (() => { try { new CompressionStream('deflate-raw'); new DecompressionStream('deflate-raw'); return true; } catch { return false; } })();
+const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
 // Sending side: read each file a block at a time and keep the pipe full, never flooded.
 async function pump() {
@@ -844,28 +917,41 @@ async function pump() {
     return open.filter(x => x.bufferedAmount < depth).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0];
   };
   while (here() && S.wants.length) {
-    const { id, from, s } = S.wants.shift(), f = S.out.get(id);
+    const { id, from, s, z, early } = S.wants.shift(), f = S.out.get(id);
     if (!f || ['stopped', 'refused', 'unreadable'].includes(f.state)) { say({ t: 'off', ids: [id] }); continue; }
-    const run = S.run = { id, s, from, base: pace.sent };
+    if (f.soon) continue;   // still being made smaller. They ask again when it's ready.
+    const run = S.run = { id, s, from, base: pace.sent, wire: 0, early: !!early && f.state === 'offered' };
     S.runs.set(s, run);
-    f.state = 'sending'; f.done = from;
-    if (!f.batch) f.batch = S.batch;
+    f.done = from;
+    if (!run.early) { f.locked = true; f.state = 'sending'; if (!f.batch) f.batch = S.batch; }
     render();
     const live = () => S.run === run && here();
-    let at = from;
+    let at = from, skip = 0, miss = 0, packs = false;
     try {
       while (at < f.size && live()) {
         const block = new Uint8Array(await f.file.slice(at, at + BLOCK).arrayBuffer());
         if (!block.length) throw new Error('file is no longer readable');
-        for (let i = 0; i < block.length && live(); i += PACKET) {
+        for (let i = 0; i < block.length && live();) {
           let way;
-          while (live() && (pace.sent - pace.acked > pace.room || at - f.done > AHEAD || !(way = road()))) await wait();
+          while (live() && (pace.sent - pace.acked > pace.room || at - f.done > AHEAD || (run.early && S.early > EARLY) || !(way = road()))) await wait();
           if (!live()) break;
-          const part = block.subarray(i, i + PACKET), msg = new Uint8Array(HEAD + part.length), v = new DataView(msg.buffer);
-          v.setUint32(0, s); v.setFloat64(4, at); msg.set(part, HEAD);
+          const part = block.subarray(i, i + (packs || (pace.speed > 3000 && pace.acked > 2e6) ? PACKET : SMALL));
+          i += part.length;
+          let body = part, tag = s;
+          if (z && SQUEEZE && part.length > 400 && pace.speed < 9000 && --skip < 0) {   // not worth the effort on a fast line
+            const less = await through(part, new CompressionStream('deflate-raw'));
+            if (!live()) break;
+            packs = less.length < part.length * .94;
+            if (packs) { body = less; tag = (s | PACKED) >>> 0; miss = 0; }
+            else { miss = Math.min(miss + 1, 5); skip = 2 ** miss; }                  // photos and the like: try less often
+          }
+          const msg = new Uint8Array(HEAD + body.length), v = new DataView(msg.buffer);
+          v.setUint32(0, tag); v.setFloat64(4, at); msg.set(body, HEAD);
+          if (way.readyState !== 'open' && !(way = road())) way = d;
           way.send(msg.buffer);
-          at += part.length;
-          paceSent(part.length);
+          at += part.length; run.wire += body.length;
+          if (run.early) S.early += body.length;
+          paceSent(body.length);
         }
       }
     } catch (err) {
@@ -884,11 +970,197 @@ function halt(id) {   // stop sending this one
   nudge();
 }
 
+/* Super fast. A phone's internet can only push out so many bytes a second, so the way to
+   beat that is to send fewer. Photos and videos go as smaller copies, like WhatsApp does,
+   and carry the date they were taken. On the same Wi-Fi the originals are quick anyway,
+   so those go instead. The switch on the page turns this off. */
+const PHOTO_SIDE = 2048, PHOTO_QUALITY = .8;
+let full = false;   // full quality always
+try { full = localStorage['wormhole.full'] === '1'; } catch {}
+const fast = () => !full && !link.near;
+
+function canShrink(file) {
+  const ext = (file.name.match(/\.(\w+)$/) || ['', ''])[1].toLowerCase(), base = { state: 'wait', file: null, name: '', part: 0 };
+  if ((/^image\/(jpeg|png|webp|heic|heif|avif|bmp)$/.test(file.type) || /^(jpe?g|png|webp|heic|heif|avif|bmp)$/.test(ext)) && file.size > 9e5) return { ...base, photo: true, guess: Math.min(6e5, file.size / 2) | 0 };
+  if ((/^video\//.test(file.type) || /^(mp4|mov|m4v|3gp)$/.test(ext)) && file.size > 3e6 && window.Worker && window.VideoEncoder) return { ...base, guess: file.size / 5 | 0 };
+  return null;
+}
+
+// Decide what goes for this file, the original or its smaller copy. True if that changed.
+function pack(f) {
+  const s = f.small;
+  if (!s || f.locked) return false;
+  const ready = s.state === 'ready', lite = fast() && s.state !== 'no' && (ready || !S.old), src = lite && ready ? s.file : f.orig;
+  const now = { lite, soon: lite && !ready, file: src, type: src.type, name: lite && ready ? s.name : f.first, size: lite && !ready ? s.guess : src.size };
+  const changed = Object.keys(now).some(k => f[k] !== now[k]);
+  Object.assign(f, now);
+  if (S.old && link.up) f.locked = true;   // an older page can't be told about changes
+  return changed;
+}
+function repack(list = [...S.out.values()]) {
+  const changed = list.filter(f => pack(f) && ['offered', 'queued', 'sending'].includes(f.state));
+  changed.forEach(f => { halt(f.id); f.there = false; f.done = 0; });
+  if (link.up && !S.old && changed.length) offer(changed);
+  shrinkNext(); tick();
+}
+function setFull(on) {
+  full = on;
+  try { localStorage['wormhole.full'] = on ? '1' : ''; } catch {}
+  repack();
+}
+
+let shooting = false;                                           // one photo at a time,
+const film = { f: null, w: null, at: 0, from: 0, heard: 0 };    // and one video at a time
+function shrinkNext() {
+  if (!fast()) { if (film.f) stopFilm('wait'); S.out.forEach(thumb); return; }
+  const todo = [...S.out.values()].filter(f => f.small && f.small.state === 'wait' && !f.locked && ['offered', 'queued'].includes(f.state));
+  const photo = todo.find(f => f.small.photo), video = todo.find(f => !f.small.photo);
+  if (photo && !shooting) {
+    shooting = true; photo.small.state = 'busy';
+    smallPhoto(photo).catch(err => { console.warn(err); return null; }).then(copy => { shooting = false; shrunk(photo, copy); });
+  }
+  if (video && !film.f && !document.hidden) startFilm(video);
+}
+function shrunk(f, copy) {
+  const s = f.small;
+  s.state = copy ? 'ready' : 'no'; s.part = 1;
+  if (copy) { s.file = copy; s.name = freeName(copy.name, f); }
+  if (!f.pic) thumb(f);
+  repack([f]);
+}
+
+async function smallPhoto(f) {
+  const url = URL.createObjectURL(f.orig), img = new Image(), c = document.createElement('canvas');
+  try {
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, PHOTO_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext('2d', { alpha: false });
+    if (/png|webp|avif/.test(f.orig.type) && seeThrough(img)) return null;   // a small copy would lose the clear parts
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    if (!f.pic) wearPic(f, c);
+    const jpg = await new Promise(r => c.toBlob(r, 'image/jpeg', PHOTO_QUALITY));
+    if (!jpg || jpg.size > f.orig.size * .7) return null;
+    return new File(await dated(jpg, f.orig), f.first.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: f.orig.lastModified });
+  } finally { URL.revokeObjectURL(url); img.src = ''; c.width = c.height = 0; }
+}
+function seeThrough(img) {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 48; g.drawImage(img, 0, 0, 48, 48);
+  return g.getImageData(0, 0, 48, 48).data.some((x, i) => i % 4 === 3 && x < 250);
+}
+
+// Copy the date taken and the camera's name into the smaller photo, so it lands on the right day in
+// their gallery. Where it was taken is left out.
+async function dated(jpg, orig) {
+  let got = readExif(new Uint8Array(await orig.slice(0, 256e3).arrayBuffer()));
+  if (!got.taken && /hei[cf]$/i.test(orig.type + orig.name)) got = readExif(new Uint8Array(await orig.slice(0, 16e6).arrayBuffer()));   // iPhones may put it at the end
+  if (!got.taken) return [jpg];
+  const list = (...rows) => rows.filter(r => r[1]).map(([tag, words]) => [tag, 2, utf8(words + '\0')]);
+  const one = list([0x10F, got.make], [0x110, got.model], [0x132, got.taken]), two = list([0x9003, got.taken], [0x9004, got.taken], [0x9010, got.zone], [0x9011, got.zone]);
+  const out = [0x4D, 0x4D, 0, 42, 0, 0, 0, 8], n16 = n => [n >> 8 & 255, n & 255], n32 = n => [...n16(n >>> 16), ...n16(n)];
+  const table = rows => {
+    const start = out.length, tail = [], after = start + 6 + rows.length * 12;
+    out.push(...n16(rows.length));
+    for (const [tag, kind, v] of rows) {
+      out.push(...n16(tag), ...n16(kind), ...n32(kind === 4 ? 1 : v.length));
+      if (kind === 4) out.push(...n32(after + v(tail)));
+      else if (v.length <= 4) out.push(...v, ...Array(4 - v.length).fill(0));
+      else { out.push(...n32(after + tail.length)); tail.push(...v, ...(v.length % 2 ? [0] : [])); }
+    }
+    out.push(0, 0, 0, 0, ...tail);
+  };
+  const long = rows => rows.reduce((n, r) => n + (r[2].length > 4 ? r[2].length + r[2].length % 2 : 0), 0);
+  table([...one, [0x8769, 4, () => long(one)]]);   // the second table sits right after the first one's words
+  table(two);
+  const body = [...utf8('Exif\0\0'), ...out], b = new Uint8Array(await jpg.arrayBuffer());
+  const skip = b[2] === 0xFF && b[3] === 0xE0 ? 4 + (b[4] << 8 | b[5]) : 2;
+  return [new Uint8Array([0xFF, 0xD8, 0xFF, 0xE1, ...n16(body.length + 2), ...body]), b.subarray(skip)];
+}
+function readExif(b) {
+  const got = {};
+  for (let i = b.indexOf(0x45); i >= 0 && i < b.length - 20; i = b.indexOf(0x45, i + 1)) {
+    if (b[i + 1] !== 0x78 || b[i + 2] !== 0x69 || b[i + 3] !== 0x66 || b[i + 4] || b[i + 5]) continue;
+    const t = i + 6, small = b[t] === 0x49, v = new DataView(b.buffer, b.byteOffset);
+    if (v.getUint16(t + 2, small) !== 42) continue;
+    const words = (at, n) => text(b.subarray(at, at + n)).replace(/\0.*$/s, '').trim().slice(0, 60);
+    const table = at => {
+      for (let n = v.getUint16(at, small), p = at + 2; n-- > 0 && p + 12 <= b.length; p += 12) {
+        const tag = v.getUint16(p, small), size = v.getUint32(p + 4, small), where = size > 4 ? t + v.getUint32(p + 8, small) : p + 8;
+        if (tag === 0x8769) table(t + v.getUint32(p + 8, small));
+        const key = { 0x10F: 'make', 0x110: 'model', 0x9003: 'taken', 0x9011: 'zone' }[tag];
+        if (key) got[key] = words(where, size);
+      }
+    };
+    try { table(t + v.getUint32(t + 4, small)); } catch {}
+    break;
+  }
+  if (!/^\d{4}:\d\d:\d\d \d\d:\d\d:\d\d$/.test(got.taken)) got.taken = '';
+  if (!/^[+-]\d\d:\d\d$/.test(got.zone)) got.zone = '';
+  return got;
+}
+
+function startFilm(f) {
+  const s = f.small, now = Date.now();
+  s.state = 'busy'; s.part = 0;
+  if (!film.w) {
+    film.w = new Worker('shrink.js');
+    film.w.onmessage = ({ data: m }) => onFilm(m);
+    film.w.onerror = () => { const g = film.f; stopFilm('no'); if (g) shrunk(g, null); };   // the helper file isn't there
+  }
+  Object.assign(film, { f, at: now, from: 0, heard: now });
+  film.w.postMessage({ id: f.id, file: f.orig });
+}
+function stopFilm(state) {
+  const f = film.f;
+  if (film.w) film.w.terminate();
+  film.w = film.f = null;
+  if (f) { f.small.state = state; f.small.part = 0; }
+}
+async function onFilm(m) {
+  const f = film.f, now = Date.now();
+  if (!f || m.id !== f.id) return;
+  const s = f.small;
+  film.heard = now;
+  if (m.pic) { f.pic = m.pic; if (link.up) say({ t: 'pic', id: f.id, pic: f.pic }); tick(); }
+  if (m.about) { s.guess = m.about; repack([f]); }
+  if (m.part) {
+    s.part = m.part; tick();
+    if (link.up && now - (s.told || 0) > 900) { s.told = now; say({ t: 'soon', id: f.id, part: m.part }); }
+    // a slow phone could take longer to shrink it than to send it whole
+    const took = now - film.at, left = took * (1 - m.part) / Math.max(.001, m.part - film.from);
+    const other = [...S.out.values()].reduce((n, x) => n + (x !== f && !x.soon && ['queued', 'sending'].includes(x.state) ? x.size - x.done : 0), 0);
+    if (f.state === 'queued' && took > 5000 && left > (f.orig.size - s.guess + other) / (pace.speed || 1500)) { stopFilm('no'); shrunk(f, null); }
+  }
+  if (m.no) { film.f = null; console.warn(f.name, m.no); shrunk(f, null); }
+  if (m.err) {   // most likely the phone put the page to sleep half way
+    s.tries = (s.tries || 0) + 1;
+    console.warn(f.name, m.err);
+    stopFilm('wait');
+    if (s.tries > 2) shrunk(f, null); else setTimeout(shrinkNext, 400);
+  }
+  if (m.done) {
+    film.f = null;
+    let copy = m.done;
+    if (typeof copy === 'string') copy = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wormhole')).getFileHandle(copy)).getFile();
+    shrunk(f, new File([copy], f.first.replace(/\.\w+$/, '') + '.mp4', { type: 'video/mp4', lastModified: f.orig.lastModified }));
+  }
+}
+document.addEventListener('visibilitychange', () => {   // phones stop making videos while you're in another app
+  if (document.hidden) return;
+  if (!film.f) return shrinkNext();
+  const f = film.f, now = Date.now();
+  Object.assign(film, { at: now, from: f.small.part });
+  setTimeout(() => { if (film.f === f && film.heard < now) { stopFilm('wait'); shrinkNext(); } }, 3000);
+});
+
 // Receiving side
 function accept() {
   const list = [...S.inn.values()].filter(f => f.state === 'offered');
   S.batch++;
-  list.forEach(f => { f.state = 'queued'; f.batch = S.batch; });
+  list.forEach(f => { f.state = f.whole ? 'ready' : S.line.some(rx => rx.f === f) ? 'receiving' : 'queued'; f.batch = S.batch; if (f.whole) f.done = f.size; });
   say({ t: 'yes', ids: list.map(f => f.id) });
   S.flight = { dir: 'inn', batch: S.batch };
   win.open();
@@ -896,12 +1168,20 @@ function accept() {
   render();
 }
 
+const saver = !!(navigator.connection && navigator.connection.saveData);
 function askNext() {
-  while (S.line.length < ASK_AHEAD) {
-    const f = [...S.inn.values()].find(f => f.state === 'queued');
+  for (;;) {
+    const coming = S.line.reduce((n, rx) => n + rx.f.size - rx.f.got, 0);
+    if (S.line.length >= ASK_AHEAD && (coming > ASK_BYTES || S.line.length >= 40)) break;
+    const list = [...S.inn.values()].filter(f => !f.soon);
+    let f = list.find(f => f.state === 'queued');
+    if (!f && !saver && !list.some(f => f.state === 'receiving')) {   // nothing asked for yet, so make a start on what's offered
+      const got = list.reduce((n, f) => n + (f.state === 'offered' ? f.got : 0), 0);
+      if (got + coming < EARLY) f = list.find(f => f.state === 'offered' && !f.whole && !S.line.some(rx => rx.f === f));
+    }
     if (!f) break;
     const rx = { f, s: 0, on: null, sink: null };
-    f.state = 'receiving';
+    if (f.state === 'queued') f.state = 'receiving';
     S.line.push(rx);
     rx.ready = openSink(f, at => { f.done = at; ackSoon(rx); }, err => fail(rx, err)).then(sink => {
       if (S.line.includes(rx)) rx.sink = sink; else sink.stop();
@@ -916,7 +1196,7 @@ function ask() {   // in order, and again after a dropped connection
     if (!rx.sink) return;
     if (rx.on === link.pc) continue;
     Object.assign(rx, { on: link.pc, s: ++S.stream, count: 0, told: 0, later: new Map() });
-    if (rx.f.got === rx.f.size) finish(rx); else say({ t: 'get', id: rx.f.id, from: rx.f.got, s: rx.s });
+    if (rx.f.got === rx.f.size) finish(rx); else say({ t: 'get', id: rx.f.id, from: rx.f.got, s: rx.s, z: SQUEEZE && !rx.plain, early: rx.f.state === 'offered' });
   }
 }
 function fail(rx, err) {
@@ -927,19 +1207,27 @@ function fail(rx, err) {
 }
 
 function onBytes(buf) {
-  const v = new DataView(buf), s = v.getUint32(0), rx = S.line.find(x => x.s === s && x.on === link.pc);
+  const v = new DataView(buf), tag = v.getUint32(0), s = tag & ~PACKED, rx = S.line.find(x => x.s === s && x.on === link.pc);
   if (!rx || !rx.sink) return;   // left over from a stopped file
-  const f = rx.f, at = v.getFloat64(4), n = buf.byteLength - HEAD;
-  if (at < f.got || at + n > f.size || rx.later.has(at)) return;
-  rx.count += n;
+  const at = v.getFloat64(4);
+  rx.count += buf.byteLength - HEAD; link.took += buf.byteLength;
   if (float.on()) float.poke();
-  rx.later.set(at, buf);
+  if (tag >= PACKED) {
+    through(new Uint8Array(buf, HEAD), new DecompressionStream('deflate-raw')).then(raw => { if (rx.s === s && S.line.includes(rx)) place(rx, at, raw.buffer, 0); },
+      () => { if (rx.s === s) { rx.plain = true; rx.on = null; ask(); } });   // damaged: ask again, unsqueezed
+    ackSoon(rx);
+  } else place(rx, at, buf, HEAD);
+}
+function place(rx, at, buf, skip) {
+  const f = rx.f, n = buf.byteLength - skip;
+  if (at < f.got || at + n > f.size || rx.later.has(at)) return;
+  rx.later.set(at, [buf, skip]);
   // the lanes run at different speeds, so put the pieces back in order before storing them
   for (let next; (next = rx.later.get(f.got));) {
     rx.later.delete(f.got);
     const here = f.got;
-    f.got += next.byteLength - HEAD;
-    rx.sink.write(next, HEAD, here);
+    f.got += next[0].byteLength - next[1];
+    rx.sink.write(next[0], next[1], here);
   }
   ackSoon(rx);
   if (f.got === f.size) finish(rx);
@@ -961,7 +1249,8 @@ async function finish(rx) {
   let type = f.type || (APP_FILE.test(f.name) ? 'application/vnd.android.package-archive' : 'application/octet-stream');
   if (/html|xml|svg|script/i.test(type)) type = 'application/octet-stream';   // never let a received file run as a page
   f.file = new File([blob], f.name, { type });
-  f.done = f.size; f.state = 'ready';
+  f.done = f.size;
+  if (f.state === 'offered') f.whole = true; else f.state = 'ready';
   clearTimeout(rx.timer);
   S.line = S.line.filter(x => x !== rx);
   say({ t: 'got', id: f.id });
@@ -971,7 +1260,7 @@ async function finish(rx) {
 }
 
 function stopIn(f, state) {
-  f.state = state;
+  f.state = state; f.whole = false; f.file = null;
   const rx = S.line.find(x => x.f === f);
   if (rx) { S.line = S.line.filter(x => x !== rx); clearTimeout(rx.timer); if (rx.sink) rx.sink.stop(); }
 }
@@ -981,6 +1270,8 @@ function cancel(f) {
     if (!link.was || f.state === 'offered') { S.out.delete(f.id); dropRow(f.id); } else f.state = 'stopped';
     halt(f.id);
     say({ t: 'off', ids: [f.id] });
+    if (film.f === f) stopFilm('no');
+    shrinkNext();
   } else {
     stopIn(f, 'stopped');
     say({ t: 'no', ids: [f.id] });
@@ -1043,9 +1334,10 @@ onmessage = async ({ data: m }) => {
   } catch (e) { postMessage({ err: e.name || String(e) }); }
 };`;
 
+let sinks = 0;
 async function diskSink(f, onWrote, onError) {
   const w = new Worker(URL.createObjectURL(new Blob([DISK_WORKER], { type: 'text/javascript' })));
-  const name = f.id;
+  const name = f.id + '-' + ++sinks;
   let settle = null, broke = null;
   w.onmessage = ({ data: m }) => {
     if (m.at !== undefined) return onWrote(m.at);
@@ -1140,10 +1432,17 @@ function detail(p, v) {
   return bits.join(', ');
 }
 const percent = p => Math.min(99, Math.floor(p.part * 100)) + '%';
+const sum = l => l.reduce((n, f) => n + f.size, 0);
+const total = l => (l.some(f => f.soon) ? 'about ' : '') + size(sum(l));
+const shrinking = f => { const x = f.dir === 'out' ? f.small.part : f.ready; return x > .01 ? `, ${Math.floor(x * 100)}%` : ''; };
+function doing(p, v) {   // what's happening, under the big number
+  const held = moving() ? null : [...S[p.dir].values()].find(f => f.batch === p.batch && f.soon);
+  if (!held) return detail(p, v);
+  return p.dir === 'out' ? `Making ${held.name} smaller so it goes faster${shrinking(held)}` : `Their phone is making ${held.name} smaller so it comes faster${shrinking(held)}`;
+}
 
 function headline(p, v) {
   const out = [...S.out.values()], inn = [...S.inn.values()];
-  const sum = l => l.reduce((n, f) => n + f.size, 0);
   if (!S.secret) return ['Send files straight to another phone, wherever it is'];
   if (S.busy) return ['This link is already in use', 'Another phone opened it first. Ask the sender for a new link.'];
   // everything has crossed, so it doesn't matter that the other phone has gone
@@ -1156,14 +1455,14 @@ function headline(p, v) {
     if (link.pc) return ['Opening the wormhole', S.role === 'host' ? 'They tapped your link.' : 'This takes a few seconds.'];
     if (S.role === 'host') {
       if (!out.length) return ['Your link is ready', 'Choose what to send.'];
-      return ['Now send them the link', `${files(out.length)} ready, ${size(sum(out))}.`];
+      return ['Now send them the link', `${files(out.length)}${out.some(f => f.soon) ? ', ' : ' ready, '}${total(out)}.`];
     }
     if (Date.now() - S.startedAt > 9000) return ['Waiting for the other phone', 'Ask them to open the page where they chose the files, and keep it open.'];
     return ['Looking for the other phone', 'Keep this page open.'];
   }
-  if (p) return [percent(p), detail(p, v)];
+  if (p) return [percent(p), doing(p, v)];
   const asked = inn.filter(f => f.state === 'offered'), ready = inn.filter(f => f.state === 'ready');
-  if (asked.length) return [`${files(asked.length)} for you`, `${size(sum(asked))} in total.`];
+  if (asked.length) return [`${files(asked.length)} for you`, `${total(asked).replace(/^a/, 'A')} in total.`];
   if (ready.length) return [ready.length === 1 ? '1 file came through' : `${ready.length === 2 ? 'Both files' : 'All ' + files(ready.length)} came through`, 'Save before you close this page.'];
   if (out.some(f => f.state === 'offered')) return ['The wormhole is open', 'Waiting for them to tap Receive.'];
   const sent = out.filter(f => f.state === 'sent');
@@ -1209,21 +1508,28 @@ function render() {
   show('home', !S.secret || (S.role === 'host' && !out.length && !link.was));
   show('invite', firstTime);
   const tip = tipText(); $('tip').textContent = tip; show('tip', !!tip);
-  show('take', link.up && asked.length > 0 && !p);
-  $('takeAll').textContent = `Receive ${files(asked.length)}, ${size(asked.reduce((n, f) => n + f.size, 0))}`;
+  show('take', asked.length > 0 && !p && (link.up || asked.every(f => f.whole)));
+  $('takeAll').textContent = `Receive ${files(asked.length)}, ${total(asked)}`;
   show('keep', ready.length > 0 && !p);
   $('saveAll').textContent = ready.length === 1 ? 'Save to this phone' : `Save ${all(ready.length)}`;
   show('more', !!S.secret && (link.up || out.length > 0) && !asked.length && !ready.length && !S.busy);
   show('path', link.up && !!link.via);
   $('path').textContent = link.via === 'relay'
     ? 'These networks block direct connections, so the encrypted bytes are passing through a relay. It keeps no copy.'
-    : `Open directly, phone to phone${link.gap ? ` (${link.gap} ms apart, ${link.lanes.filter(l => l.d.readyState === 'open').length + 1} lanes)` : ''}. Keep both pages open.`;
+    : link.lan ? 'Open directly, phone to phone, on the same Wi-Fi. Keep both pages open.'
+    : `Open directly, phone to phone${link.gap ? ` (${link.gap} ms apart, ${link.lanes.filter(l => l.d.readyState === 'open').length + 1} lanes)` : ''}. Keep both pages open.${link.near ? '' : ' In the same room? Put both phones on the same Wi-Fi and it goes much faster.'}`;
   const app = [...inn, ...out].some(f => APP_FILE.test(f.name));
   show('appNote', app);
   if (app) $('appNote').textContent = IOS ? 'That is an Android app. An iPhone can hold the file but cannot install it.'
     : inn.length ? 'To install the app, save it, open it from Downloads, and allow installs from this browser when Android asks.'
     : 'Android apps install from this file on another Android phone. iPhones cannot install it.';
 
+  const media = out.filter(f => f.small && f.small.state !== 'no' && !f.locked && ['offered', 'queued'].includes(f.state));
+  show('mode', media.length > 0 && !link.near);
+  $('mode').setAttribute('aria-checked', !full);
+  const whole = size(media.reduce((n, f) => n + f.orig.size, 0));
+  $('modeNote').textContent = full ? `Off. Photos and videos go in full quality, ${whole}.`
+    : `${total(media).replace(/^a/, 'A')} instead of ${whole}. Photos and videos go as smaller copies, like on WhatsApp.`;
   [...inn, ...out].forEach(row);
   // the picture at the top
   const offered = out.some(f => f.state === 'offered'), dir = p ? p.dir : asked.length || ready.length || (S.role === 'guest' && !out.length) ? 'inn' : 'out';
@@ -1246,18 +1552,21 @@ function row(f) {
     const li = document.createElement('li');
     li.innerHTML = '<span class="pic" aria-hidden="true"></span><span class="name"></span><span class="meta"></span><button class="act"></button><span class="bar" hidden><i></i></span>';
     const [pic, name, meta, act, bar] = li.children;
-    name.textContent = f.name;
-    pic.textContent = kindOf(f);
     act.onclick = () => f.state === 'ready' || f.state === 'saved' ? save([f]) : cancel(f);
-    rows.set(f.id, r = { li, pic, meta, act, bar, was: '' });
+    rows.set(f.id, r = { li, pic, name, meta, act, bar, was: '' });
     $('files').append(li);
   }
   const active = f.state === 'sending' || f.state === 'receiving';
   const part = f.size ? Math.min(1, f.done / f.size) : 1;
-  const now = [f.state, active ? Math.floor(part * 200) : '', f.pic || '', link.up].join();
+  const about = f.soon ? (f.dir === 'out' ? 'Making a smaller copy' : 'Getting ready on their phone') + shrinking(f)
+    : f.lite ? f.dir === 'out' ? `${size(f.size)} instead of ${size(f.orig.size)}` : `${size(f.size)}, smaller copy` : size(f.size);
+  const now = [f.state, active ? Math.floor(part * 200) : '', f.pic || '', link.up, f.name, about].join();
   if (now === r.was) return;
   r.was = now;
-  r.meta.textContent = active ? `${size(f.done)} of ${size(f.size)}` : NOTE[f.state] ? `${NOTE[f.state]}${BAD.includes(f.state) ? '' : ', ' + size(f.size)}` : size(f.size);
+  r.name.textContent = f.name;
+  if (!f.pic) r.pic.textContent = kindOf(f);
+  r.meta.textContent = active ? `${size(f.done)} of ${size(f.size)}` : f.soon && f.state === 'queued' ? about
+    : NOTE[f.state] ? `${NOTE[f.state]}${BAD.includes(f.state) ? '' : ', ' + size(f.size)}` : about;
   r.meta.className = BAD.includes(f.state) ? 'meta bad' : 'meta';
   r.bar.hidden = !active; r.bar.firstChild.style.width = part * 100 + '%';
   const label = { ready: 'Save', saved: 'Save again', offered: f.dir === 'out' ? 'Remove' : 'Skip', queued: 'Skip', sending: 'Stop', receiving: 'Stop' }[f.state];
@@ -1269,19 +1578,27 @@ function row(f) {
 // Small previews, made one at a time so a hundred photos don't choke the phone.
 let thumbs = Promise.resolve(), thumbCount = 0;
 function thumb(f) {
-  if (f.pic || !/^image\/(jpeg|png|webp|gif|heic|heif|avif)$/.test(f.type) || f.size > 30e6 || ++thumbCount > 60) return;
+  const src = f.orig || f.file;
+  if (f.pic || f.peeked || !src || !/^image\/(jpeg|png|webp|gif|heic|heif|avif)$/.test(src.type) || src.size > 30e6) return;
+  if (f.small && f.small.photo && fast() && ['wait', 'busy'].includes(f.small.state)) return;   // comes with the smaller copy
+  if (++thumbCount > 60) return;
+  f.peeked = true;
   thumbs = thumbs.then(async () => {
     let bmp;
     try {
-      bmp = await createImageBitmap(f.file, { resizeWidth: 144, resizeQuality: 'medium' });
-      const c = document.createElement('canvas'), side = Math.min(bmp.width, bmp.height);
-      c.width = c.height = 96;
-      c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 96, 96);
-      f.pic = c.toDataURL('image/jpeg', .75);
-      if (f.dir === 'out' && link.up) say({ t: 'pic', id: f.id, pic: f.pic });
-      tick();
+      bmp = await createImageBitmap(src, { resizeWidth: 144, resizeQuality: 'medium' });
+      wearPic(f, bmp);
     } catch {} finally { if (bmp) bmp.close(); }
   });
+}
+
+function wearPic(f, from) {
+  const c = document.createElement('canvas'), side = Math.min(from.width, from.height);
+  c.width = c.height = 96;
+  c.getContext('2d').drawImage(from, (from.width - side) / 2, (from.height - side) / 2, side, side, 0, 0, 96, 96);
+  f.pic = c.toDataURL('image/jpeg', .75);
+  if (f.dir === 'out' && link.up) say({ t: 'pic', id: f.id, pic: f.pic });
+  tick();
 }
 
 /* The picture at the top. The part of the card that has gone in on one side has
@@ -1336,7 +1653,7 @@ const scene = (() => {
 const flight = (() => {
   const cv = $('flight'), g = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)');
   const HERE = '#FF8B2B', THERE = '#2233B8', NIGHT = '#14163A', Q = 1.24, RINGS = 17, FROM = -2.2, TO = 12.5;
-  let raf = 0, last = 0, t = 0, roll = 0, wide = .1, pace = 0, fill = 0, now = { wide: .1, pace: 0, fill: 0, dir: 1 }, cards = [], faces = [], turn = 0;
+  let raf = 0, last = 0, gap = 40, t = 0, roll = 0, wide = .1, pace = 0, fill = 0, now = { wide: .1, pace: 0, fill: 0, dir: 1 }, cards = [], faces = [], turn = 0;
   const pics = new Map();
   function picture(f) {
     if (!f.pic) return null;
@@ -1390,8 +1707,10 @@ const flight = (() => {
   }
   function frame(ms) {
     raf = requestAnimationFrame(frame);
-    if (ms - last < (now.cards && !now.fill ? 40 : 20)) return;   // 24 frames a second while files are moving
-    const dt = Math.min(.08, (ms - last) / 1000); last = ms; t += dt;
+    const busy = now.cards && !now.fill, since = ms - last;
+    if (since < (busy ? gap : 20)) return;
+    if (busy) gap = Math.min(110, Math.max(40, since > gap + 30 ? gap * 1.3 : gap * .985));   // 24 frames a second, fewer when the phone is struggling: files come first
+    const dt = Math.min(.12, since / 1000); last = ms; t += dt;
     const ease = k => Math.min(1, dt * k);
     wide += (now.wide * (now.pace ? 1 : 1 + .1 * Math.sin(t * 2.4)) - wide) * ease(3.2);
     pace += (now.pace - pace) * ease(2.5);
@@ -1513,7 +1832,7 @@ const float = (() => {
       v.srcObject = cv.captureStream();
     }
     v.play().catch(() => {});
-    if (!on) tickEvery(250);
+    if (!on) tickEvery(1000);
   }
   async function toggle() {
     if (on) return document.pictureInPictureElement ? document.exitPictureInPicture() : v.webkitSetPresentationMode && v.webkitSetPresentationMode('inline');
@@ -1531,7 +1850,7 @@ const float = (() => {
   function floating(yes) {
     if (on === yes) return;
     on = yes;
-    tickEvery(on ? 1000 / FPS : win.isOpen() ? 250 : 0);
+    tickEvery(on ? 1000 / FPS : win.isOpen() ? 1000 : 0);
     render();
   }
   v.addEventListener('enterpictureinpicture', () => floating(true));
@@ -1560,7 +1879,7 @@ const win = (() => {
     const dir = fl && fl.dir === 'inn' ? -1 : 1;
     const group = fl ? [...S[fl.dir].values()].filter(f => f.batch === fl.batch) : [...S.out.values()];
     if (S.busy || !group.length) return null;
-    if (going && link.up) return { look: { wide: 1, pace: v > 0 || going.done < 2e6 ? 1 : .2, fill: 0, dir, cards: true, faces: near(group) }, big: percent(going), part: going.part, sub: detail(going, v), hide: 'Hide this window' };
+    if (going && link.up) return { look: { wide: 1, pace: v > 0 || going.done < 2e6 ? 1 : .2, fill: 0, dir, cards: true, faces: near(group) }, big: percent(going), part: going.part, sub: doing(going, v), hide: 'Hide this window' };
     if (going) return { look: { wide: .42, pace: .04, fill: 0, dir, cards: true, faces: near(group) }, big: `Paused at ${percent(going)}`, part: going.part,
       sub: S.bye ? 'They left the page. Keep this window open. If they come back to the link, it carries on from here.' : 'The connection dropped. Keep this window open. It carries on from here by itself.', hide: 'Hide this window' };
     if (fl) {
@@ -1619,16 +1938,17 @@ if (!IOS && !ANDROID) { $('labelL').textContent = 'This device'; }
 for (const [btn, input] of [['pickMedia', 'inMedia'], ['moreMedia', 'inMedia'], ['pickFiles', 'inFiles'], ['moreFiles', 'inFiles']]) $(btn).onclick = () => $(input).click();
 for (const id of ['inMedia', 'inFiles']) $(id).onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 
+$('mode').onclick = () => setFull(!full);
 $('takeAll').onclick = accept;
 $('refuse').onclick = () => {
   const list = [...S.inn.values()].filter(f => f.state === 'offered');
-  list.forEach(f => { f.state = 'stopped'; });
+  list.forEach(f => stopIn(f, 'stopped'));
   say({ t: 'no', ids: list.map(f => f.id) });
   render();
 };
 $('saveAll').onclick = () => save([...S.inn.values()].filter(f => f.state === 'ready'));
 $('reset').onclick = () => {
-  const busy = link.up && (S.run || S.line.length) || [...S.inn.values()].some(f => f.state === 'ready');
+  const busy = link.up && ((S.run && !S.run.early) || S.line.some(rx => rx.f.state === 'receiving')) || [...S.inn.values()].some(f => f.state === 'ready');
   if (busy && $('reset').dataset.sure !== '1') {
     $('reset').dataset.sure = '1'; $('reset').textContent = 'Stop everything?';
     return setTimeout(() => { $('reset').dataset.sure = ''; $('reset').textContent = 'Start over'; }, 4000);

@@ -1,11 +1,10 @@
-# Battery Bank Lab
+# Wormhole
 
-Home screen (`index.html`), 3D battery wiring lab and graded test (`battery.html`), plus a boat engine lab (`engines.html`): 4-stroke, 2-stroke, diesel, outboard model, fault-finding test, service-order tasks and quiz.
+Sends files straight from one phone to another, on any network. No copy is kept online.
 
-`yaadadz-app/` holds the Yaad Adz Android build. The previous Prediction Lab page is at commit `e5afd2b`. The Cash Pot site is on the `backup/cashpot-before-wipe` branch.
+- `index.html` is the whole app. The settings are at the top of its script.
+- `manifest.json` and `icon.png` set the name and icon when it's added to a Home Screen.
+- `sw.js` removes the old Cash Pot app from phones that still have it. Keep it.
+- `yaadadz-app/` and `.github/` are the Yaad Adz Android build. They aren't part of Wormhole.
 
-## Layout
-
-Home (`index.html`) groups the lab as Learn (4-stroke, 2-stroke, diesel, outboard), Practise (batteries, service order, find the fault) and Test (quiz). Engine tabs follow the same order and update the address (`engines.html#outboard`, `#service`, `#fault`, `#four`, `#two`, `#diesel`, `#quiz`) so a tab can be bookmarked or shared.
-
-Battery lab modes: Learn, Practice, Faults (find and repair 7 wiring faults; `battery.html#faults`) and a graded Test.
+Earlier pages: Marine Tech Lab and Chart of history are at commit `4cb9236`, Prediction Lab is at commit `e5afd2b`, and Cash Pot is on the `backup/cashpot-before-wipe` branch.

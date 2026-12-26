@@ -1,0 +1,14 @@
+{
+  "name": "Wormhole",
+  "short_name": "Wormhole",
+  "description": "Files straight from phone to phone, on any network.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FF8B2B",
+  "theme_color": "#FF8B2B",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
